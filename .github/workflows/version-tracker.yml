@@ -24,20 +24,24 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run End-to-End Test Suite
+      - name: Run Validation & End-to-End Test Suite
         shell: pwsh
         run: |
-          python tests/test_runner.py
+          python scripts/validate.py
+          python tests/test_runner.py --tier all --verbose
 
       - name: Package Claude Universal Offline Installation Bundle
         shell: pwsh
         run: |
           $releaseDir = "release_bundle"
           New-Item -ItemType Directory -Path $releaseDir -Force | Out-Null
-          
+
           Copy-Item -Path "dist" -Destination $releaseDir -Recurse -Force
           Copy-Item -Path "install.ps1" -Destination $releaseDir -Force
           Copy-Item -Path "install.bat" -Destination $releaseDir -Force -ErrorAction SilentlyContinue
+          Copy-Item -Path "uninstall.ps1" -Destination $releaseDir -Force -ErrorAction SilentlyContinue
+          Copy-Item -Path "uninstall.bat" -Destination $releaseDir -Force -ErrorAction SilentlyContinue
+          Copy-Item -Path "patch_claude.ps1" -Destination $releaseDir -Force -ErrorAction SilentlyContinue
           Copy-Item -Path "watcher" -Destination $releaseDir -Recurse -Force -ErrorAction SilentlyContinue
           Copy-Item -Path "install.sh" -Destination $releaseDir -Force -ErrorAction SilentlyContinue
           Copy-Item -Path "README.md" -Destination $releaseDir -Force

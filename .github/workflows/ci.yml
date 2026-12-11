@@ -9,7 +9,7 @@ on:
 
 jobs:
   # ─────────────────────────────────────────────────────────────
-  # Job 1: Dictionary & Script Validation (Windows)
+  # Job 1: Dictionary & Script Validation (Windows PS 5.1 + PS 7)
   # ─────────────────────────────────────────────────────────────
   validate-windows:
     name: Validate (Windows)
@@ -26,7 +26,7 @@ jobs:
       - name: Validate JSON dictionary integrity
         shell: python
         run: |
-          import json, sys, re
+          import json
           with open("dist/zh-CN.json", "r", encoding="utf-8") as f:
               data = json.load(f)
           assert len(data) >= 15000, f"Dictionary too small: {len(data)} keys"
@@ -38,16 +38,24 @@ jobs:
         shell: python
         run: |
           import os
-          required = ["install.ps1", "install.sh", "patch_claude.ps1", "watcher/watcher.ps1"]
+          required = [
+              "install.ps1",
+              "install.bat",
+              "uninstall.ps1",
+              "uninstall.bat",
+              "install.sh",
+              "patch_claude.ps1",
+              "watcher/watcher.ps1",
+          ]
           for f in required:
               assert os.path.exists(f), f"Missing: {f}"
           print(f"[OK] All {len(required)} installer scripts present")
 
       - name: Run full test suite
         shell: pwsh
-        run: python tests/test_runner.py
+        run: python tests/test_runner.py --tier all --verbose
 
-      - name: Validate legacy scripts
+      - name: Validate scripts & dictionary contracts (PS 5.1 + PS 7 + ICU AST)
         shell: pwsh
         run: python scripts/validate.py
 
@@ -69,17 +77,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Validate JSON dictionary
+      - name: Validate JSON & run tests
         run: |
-          python3 -c "
-          import json, sys
-          with open('dist/zh-CN.json', 'r', encoding='utf-8') as f:
-              d = json.load(f)
-          assert len(d) >= 15000, f'Only {len(d)} keys!'
-          corrupted = [k for k,v in d.items() if '\ufffd' in str(v)]
-          assert not corrupted, f'{len(corrupted)} corrupted'
-          print(f'[OK] {len(d)} keys, 0 corrupted')
-          "
+          python3 scripts/validate.py --skip-powershell
+          python3 tests/test_runner.py --tier all --verbose
 
       - name: Validate install.sh is executable
         run: |
@@ -108,27 +109,33 @@ jobs:
       - name: Build offline package
         run: |
           python3 -c "
-          import json, zipfile, os, shutil
-          
+          import json, zipfile, os
+
           tag = os.environ.get('GITHUB_REF_NAME', 'dev')
           pkg_name = f'Claude-Desktop-Chinese-{tag}'
-          
+
           with open('dist/zh-CN.json', 'r', encoding='utf-8') as f:
               d = json.load(f)
           keys = len(d)
-          
-          # Build zip
+
+          files = [
+              ('dist/zh-CN.json', 'dist/zh-CN.json'),
+              ('install.ps1', 'install.ps1'),
+              ('install.bat', 'install.bat'),
+              ('uninstall.ps1', 'uninstall.ps1'),
+              ('uninstall.bat', 'uninstall.bat'),
+              ('patch_claude.ps1', 'patch_claude.ps1'),
+              ('install.sh', 'install.sh'),
+              ('watcher/watcher.ps1', 'watcher/watcher.ps1'),
+              ('README.md', 'README.md'),
+              ('LICENSE', 'LICENSE'),
+          ]
+
           with zipfile.ZipFile(f'{pkg_name}.zip', 'w', zipfile.ZIP_DEFLATED) as zf:
-              for arc_name, src in [
-                  ('dist/zh-CN.json', 'dist/zh-CN.json'),
-                  ('install.ps1', 'install.ps1'),
-                  ('install.sh', 'install.sh'),
-                  ('patch_claude.ps1', 'patch_claude.ps1'),
-                  ('watcher/watcher.ps1', 'watcher/watcher.ps1'),
-              ]:
+              for arc_name, src in files:
                   if os.path.exists(src):
                       zf.write(src, arc_name)
-          
+
           print(f'[OK] Built {pkg_name}.zip with {keys} translation keys')
           "
         env:
@@ -151,13 +158,13 @@ jobs:
             ### 亮点
             - ✅ **${{ steps.keycount.outputs.count }}+ 条精准翻译词条** — 完整覆盖官方最新版
             - ✅ 支持 Windows Store 版、Windows 独立版、macOS、Linux
-            - ✅ 三级自愈守护（官方自动更新后毫秒级恢复汉化）
-            - ✅ 零依赖 — 无需安装 Node.js / Python
+            - ✅ 三级自愈守护（官方自动更新后极速自动恢复汉化）
+            - ✅ 零依赖 — 原生支持 Windows PowerShell 5.1 / 7+、macOS 与 Linux
 
             ### 一键安装
             **Windows:**
             ```powershell
-            iwr -useb https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/install.ps1 | iex
+            irm https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/install.ps1 | iex
             ```
             **macOS / Linux:**
             ```bash
@@ -165,4 +172,4 @@ jobs:
             ```
 
             ### 离线安装
-            下载 `Claude-Desktop-Chinese-${{ github.ref_name }}.zip` → 解压 → 双击 `patch_claude.ps1` 或运行 `bash install.sh`
+            下载 `Claude-Desktop-Chinese-${{ github.ref_name }}.zip` → 解压 → Windows 双击 `install.bat`（或运行 `install.ps1`），macOS / Linux 运行 `bash install.sh`

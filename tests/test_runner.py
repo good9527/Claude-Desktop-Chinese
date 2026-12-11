@@ -20,9 +20,12 @@ CLI Usage:
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -42,7 +45,108 @@ WATCHER_PS1_PATH = ROOT_DIR / "watcher" / "watcher.ps1"
 README_PATH = ROOT_DIR / "README.md"
 
 
-TOTAL_EXPECTED_KEYS = 22319
+TOTAL_EXPECTED_KEYS = 22337
+
+
+def parse_icu_ast(text: str) -> List[str]:
+    """Validate ICU MessageFormat syntax recursively and return syntax errors."""
+    errors: List[str] = []
+    i = 0
+    n = len(text)
+
+    def parse_block(depth: int = 0) -> None:
+        nonlocal i
+        while i < n:
+            c = text[i]
+            if c == "'":
+                if i + 1 < n and text[i + 1] == "'":
+                    i += 2
+                    continue
+                if i + 1 < n and text[i + 1] in "{}#":
+                    i += 2
+                    while i < n:
+                        if text[i] == "'":
+                            if i + 1 < n and text[i + 1] == "'":
+                                i += 2
+                            else:
+                                i += 1
+                                break
+                        else:
+                            i += 1
+                    continue
+                i += 1
+            elif c == "{":
+                i += 1
+                start = i
+                while i < n and text[i] not in ",}":
+                    i += 1
+                var_name = text[start:i].strip()
+                if not var_name:
+                    errors.append(f"Empty placeholder at pos {start}")
+                if i >= n:
+                    errors.append("Unclosed {")
+                    return
+                if text[i] == "}":
+                    i += 1
+                    continue
+                i += 1
+                t_start = i
+                while i < n and text[i] not in ",}":
+                    i += 1
+                fmt_type = text[t_start:i].strip()
+                if fmt_type not in ("number", "date", "time", "plural", "select", "selectordinal"):
+                    errors.append(f"Invalid ICU format type {fmt_type!r} for {var_name!r}")
+                if i >= n:
+                    errors.append("Unclosed { after format type")
+                    return
+                if text[i] == "}":
+                    i += 1
+                    continue
+                i += 1
+                if fmt_type in ("plural", "select", "selectordinal"):
+                    cases: List[str] = []
+                    while i < n:
+                        while i < n and text[i].isspace():
+                            i += 1
+                        if i < n and text[i] == "}":
+                            i += 1
+                            break
+                        c_start = i
+                        while i < n and not text[i].isspace() and text[i] not in "{}":
+                            i += 1
+                        case_key = text[c_start:i]
+                        if case_key.startswith("offset:"):
+                            continue
+                        if not case_key:
+                            errors.append(f"Empty case key at pos {i}")
+                            i += 1
+                            continue
+                        cases.append(case_key)
+                        while i < n and text[i].isspace():
+                            i += 1
+                        if i >= n or text[i] != "{":
+                            errors.append(f"Expected '{{' after case {case_key!r}")
+                            return
+                        i += 1
+                        parse_block(depth + 1)
+                    if "other" not in cases:
+                        errors.append(f"Missing 'other' case in {fmt_type} for {var_name!r}")
+                else:
+                    while i < n and text[i] != "}":
+                        i += 1
+                    if i < n:
+                        i += 1
+            elif c == "}":
+                if depth > 0:
+                    i += 1
+                    return
+                errors.append(f"Unmatched '}}' at pos {i}")
+                i += 1
+            else:
+                i += 1
+
+    parse_block()
+    return errors
 
 
 # ==============================================================================
@@ -184,17 +288,17 @@ class Tier1FeatureCoverageTests(unittest.TestCase):
 
     def test_f1_3_sitemap_metadata_integrity(self) -> None:
         """Validate dynamic sitemap structure and discoverability metadata."""
-        sitemap_xml = ROOT_DIR / "sitemap.xml"
-        sitemap_json = ROOT_DIR / "sitemap.json"
+        sitemap_xml = next((p for p in (ROOT_DIR / "docs" / "sitemap.xml", ROOT_DIR / "sitemap.xml") if p.exists()), None)
+        sitemap_json = next((p for p in (ROOT_DIR / "docs" / "sitemap.json", ROOT_DIR / "sitemap.json") if p.exists()), None)
 
-        if sitemap_xml.exists():
-            content = sitemap_xml.read_text(encoding="utf-8")
-            self.assertIn("<urlset", content, "sitemap.xml must contain <urlset> root element")
-            self.assertIn("<loc>", content, "sitemap.xml must define <loc> entries")
+        self.assertIsNotNone(sitemap_xml, "sitemap.xml must exist under docs/ or repo root")
+        content = sitemap_xml.read_text(encoding="utf-8")
+        self.assertIn("<urlset", content, "sitemap.xml must contain <urlset> root element")
+        self.assertIn("<loc>", content, "sitemap.xml must define <loc> entries")
 
-        if sitemap_json.exists():
-            data = json.loads(sitemap_json.read_text(encoding="utf-8"))
-            self.assertIsInstance(data, (dict, list), "sitemap.json must be valid JSON object or list")
+        self.assertIsNotNone(sitemap_json, "sitemap.json must exist under docs/ or repo root")
+        data = json.loads(sitemap_json.read_text(encoding="utf-8"))
+        self.assertIsInstance(data, (dict, list), "sitemap.json must be valid JSON object or list")
 
     def test_f1_4_readme_statistics_parity(self) -> None:
         """Verify README.md declares correct dictionary statistics and essential documentation sections."""
@@ -287,21 +391,52 @@ class Tier2BoundaryCornerCaseTests(unittest.TestCase):
             )
 
     def test_f2_3_icu_messageformat_and_placeholders(self) -> None:
-        """Validate ICU MessageFormat syntax: balanced braces, valid variable references."""
+        """Validate full recursive ICU MessageFormat AST syntax across all keys."""
         data = load_json_file(DIST_ZH_PATH)
-        mismatched_braces: List[Tuple[str, str]] = []
+        icu_failures: List[Tuple[str, List[str]]] = []
 
         for k, val in data.items():
-            open_count = val.count("{")
-            close_count = val.count("}")
-            if open_count != close_count:
-                mismatched_braces.append((k, val))
+            errs = parse_icu_ast(val)
+            if errs:
+                icu_failures.append((k, errs))
 
         self.assertEqual(
-            len(mismatched_braces),
+            len(icu_failures),
             0,
-            f"Found {len(mismatched_braces)} keys with mismatched ICU braces: {mismatched_braces[:5]}",
+            f"Found {len(icu_failures)} keys with ICU MessageFormat syntax errors: {icu_failures[:5]}",
         )
+
+    def test_f2_1_zero_case_insensitive_collisions(self) -> None:
+        """Ensure zero case-insensitive key collisions and zero UTF-8 BOM in dist/zh-CN.json."""
+        self.assertFalse(
+            DIST_ZH_PATH.read_bytes().startswith(b"\xef\xbb\xbf"),
+            "dist/zh-CN.json must not start with a UTF-8 BOM",
+        )
+        data = load_json_file(DIST_ZH_PATH)
+        lower_map: Dict[str, List[str]] = collections.defaultdict(list)
+        for k in data:
+            lower_map[k.lower()].append(k)
+        collisions = [ks for ks in lower_map.values() if len(ks) > 1]
+        self.assertEqual(len(collisions), 0, f"Found case-insensitive key collisions: {collisions[:5]}")
+
+    def test_f2_2_no_chinglish_or_nested_regressions(self) -> None:
+        """Ensure zero nested Cowork, Chinglish word-substitution, or awkward spaced 制品 regressions."""
+        data = load_json_file(DIST_ZH_PATH)
+        patterns = [
+            ("nested_cowork", re.compile(r"协同\s*\([^()]*协同")),
+            ("chinglish_dangshi", re.compile(r"当\.\.\.时")),
+            ("chinglish_yinwei", re.compile(r"因为\s+的")),
+            ("chinglish_mixed_ascii", re.compile(r"(无法|正在)[a-zA-Z]{2,}")),
+            ("chinglish_contraction", re.compile(r"您’re|它’s|可以’t")),
+            ("spaced_zhipin", re.compile(r"([\u4e00-\u9fff，。！？：；、“”‘’（《【])\s+制品|制品\s+([\u4e00-\u9fff，。！？：；、“”‘’）》】])")),
+        ]
+        hits: List[Tuple[str, str]] = []
+        for k, val in data.items():
+            for pname, pat in patterns:
+                if pat.search(val):
+                    hits.append((pname, k))
+                    break
+        self.assertEqual(len(hits), 0, f"Found regression hits in dist/zh-CN.json: {hits[:5]}")
 
     def test_f2_1_surrogate_pairs_emojis_and_cjk_extensions(self) -> None:
         """Ensure 4-byte UTF-8 characters, emojis, and CJK Ext-A/B ideographs round-trip cleanly."""
@@ -475,7 +610,7 @@ class Tier3CrossFeatureInteractionTests(unittest.TestCase):
             "claude_path": r"C:\Users\Admin\AppData\Local\AnthropicClaude\app\resources\ion-dist\i18n\en-US.json",
             "status": "healthy",
             "tier_a_watcher_active": True,
-            "dictionary_keys": 22319,
+            "dictionary_keys": TOTAL_EXPECTED_KEYS,
             "chinese_ratio": 0.985,
         }
 
@@ -690,6 +825,60 @@ class Tier4RealWorldWorkloadTests(unittest.TestCase):
         self.assertEqual(len(all_candidates), 8, "Expected 8 standard cross-platform candidate paths")
         for p in all_candidates:
             self.assertTrue(p.endswith("en-US.json"), f"Candidate path must target en-US.json: {p}")
+
+    def test_f4_5_powershell51_live_merge_and_zero_bom(self) -> None:
+        """On Windows, verify PowerShell 5.1 syntax and live zero-BOM case-sensitive merge via watcher.ps1."""
+        if os.name != "nt":
+            self.skipTest("Windows PowerShell 5.1 integration test runs only on Windows")
+        ps5 = shutil.which("powershell")
+        if not ps5:
+            self.skipTest("powershell.exe not found in PATH")
+
+        # 1. Verify PS 5.1 parser accepts all shipped .ps1 scripts cleanly
+        for ps_file in (INSTALL_PS1_PATH, UNINSTALL_PS1_PATH, PATCH_CLAUDE_PS1_PATH, WATCHER_PS1_PATH):
+            escaped = str(ps_file.resolve()).replace("'", "''")
+            parse_cmd = (
+                f"$t=$null;$e=$null;$null=[System.Management.Automation.Language.Parser]::ParseFile('{escaped}',[ref]$t,[ref]$e);"
+                f"if($e.Count){{$e|ForEach-Object{{Write-Error $_.Message}};exit 1}}"
+            )
+            res = subprocess.run([ps5, "-NoProfile", "-Command", parse_cmd], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f"PS 5.1 syntax error in {ps_file.name}: {res.stderr}")
+
+        # 2. Live merge via watcher.ps1 -RunOnce on mock en-US.json with case-colliding keys
+        mock_en = {
+            "foo": "lowercase foo",
+            "FOO": "UPPERCASE FOO",
+            "0g3VH0BuZH": "Create Artifact",
+            "future_untranslated_key": "Untranslated Value",
+        }
+        mock_file = self.work_dir / "en-US.json"
+        mock_file.write_text(json.dumps(mock_en, ensure_ascii=False), encoding="utf-8")
+
+        run_res = subprocess.run(
+            [
+                ps5,
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(WATCHER_PS1_PATH),
+                "-RunOnce",
+                "-Path",
+                str(mock_file),
+                "-Quiet",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(run_res.returncode, 0, f"watcher.ps1 -RunOnce failed: {run_res.stderr}")
+
+        raw_bytes = mock_file.read_bytes()
+        self.assertFalse(raw_bytes.startswith(b"\xef\xbb\xbf"), "Patched en-US.json must NOT contain UTF-8 BOM")
+        merged = json.loads(raw_bytes.decode("utf-8"))
+        self.assertEqual(merged["foo"], "lowercase foo")
+        self.assertEqual(merged["FOO"], "UPPERCASE FOO")
+        self.assertEqual(merged["future_untranslated_key"], "Untranslated Value")
+        self.assertIn("制品", merged["0g3VH0BuZH"])
 
 
 # ==============================================================================

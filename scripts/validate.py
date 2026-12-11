@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import argparse
 import ast
+import collections
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
-import shutil
 from pathlib import Path
 
 
@@ -37,6 +39,15 @@ PYTHON_SCRIPTS = (
 MIN_COVERAGE = 0.98
 MIN_CHINESE_RATIO = 0.90
 
+REGRESSION_PATTERNS = (
+    ("nested_cowork", re.compile(r"协同\s*\([^()]*协同")),
+    ("chinglish_dangshi", re.compile(r"当\.\.\.时")),
+    ("chinglish_yinwei", re.compile(r"因为\s+的")),
+    ("chinglish_mixed_ascii", re.compile(r"(无法|正在)[a-zA-Z]{2,}")),
+    ("chinglish_contraction", re.compile(r"您’re|它’s|可以’t")),
+    ("spaced_zhipin", re.compile(r"([\u4e00-\u9fff，。！？：；、“”‘’（《【])\s+制品|制品\s+([\u4e00-\u9fff，。！？：；、“”‘’）》】])")),
+)
+
 
 def fail(message: str) -> None:
     print(f"[FAIL] {message}", file=sys.stderr)
@@ -59,8 +70,113 @@ def has_cjk(value: object) -> bool:
     return isinstance(value, str) and any("\u4e00" <= char <= "\u9fff" for char in value)
 
 
+def parse_icu_ast(text: str) -> list[str]:
+    """Validate ICU MessageFormat syntax recursively and return any syntax errors."""
+    errors: list[str] = []
+    i = 0
+    n = len(text)
+
+    def parse_block(depth: int = 0) -> None:
+        nonlocal i
+        while i < n:
+            c = text[i]
+            if c == "'":
+                if i + 1 < n and text[i + 1] == "'":
+                    i += 2
+                    continue
+                if i + 1 < n and text[i + 1] in "{}#":
+                    i += 2
+                    while i < n:
+                        if text[i] == "'":
+                            if i + 1 < n and text[i + 1] == "'":
+                                i += 2
+                            else:
+                                i += 1
+                                break
+                        else:
+                            i += 1
+                    continue
+                i += 1
+            elif c == "{":
+                i += 1
+                start = i
+                while i < n and text[i] not in ",}":
+                    i += 1
+                var_name = text[start:i].strip()
+                if not var_name:
+                    errors.append(f"Empty placeholder at pos {start}")
+                if i >= n:
+                    errors.append("Unclosed {")
+                    return
+                if text[i] == "}":
+                    i += 1
+                    continue
+                i += 1
+                t_start = i
+                while i < n and text[i] not in ",}":
+                    i += 1
+                fmt_type = text[t_start:i].strip()
+                if fmt_type not in ("number", "date", "time", "plural", "select", "selectordinal"):
+                    errors.append(f"Invalid ICU format type {fmt_type!r} for {var_name!r}")
+                if i >= n:
+                    errors.append("Unclosed { after format type")
+                    return
+                if text[i] == "}":
+                    i += 1
+                    continue
+                i += 1
+                if fmt_type in ("plural", "select", "selectordinal"):
+                    cases: list[str] = []
+                    while i < n:
+                        while i < n and text[i].isspace():
+                            i += 1
+                        if i < n and text[i] == "}":
+                            i += 1
+                            break
+                        c_start = i
+                        while i < n and not text[i].isspace() and text[i] not in "{}":
+                            i += 1
+                        case_key = text[c_start:i]
+                        if case_key.startswith("offset:"):
+                            continue
+                        if not case_key:
+                            errors.append(f"Empty case key at pos {i}")
+                            i += 1
+                            continue
+                        cases.append(case_key)
+                        while i < n and text[i].isspace():
+                            i += 1
+                        if i >= n or text[i] != "{":
+                            errors.append(f"Expected '{{' after case {case_key!r}")
+                            return
+                        i += 1
+                        parse_block(depth + 1)
+                    if "other" not in cases:
+                        errors.append(f"Missing 'other' case in {fmt_type} for {var_name!r}")
+                else:
+                    while i < n and text[i] != "}":
+                        i += 1
+                    if i < n:
+                        i += 1
+            elif c == "}":
+                if depth > 0:
+                    i += 1
+                    return
+                errors.append(f"Unmatched '}}' at pos {i}")
+                i += 1
+            else:
+                i += 1
+
+    parse_block()
+    return errors
+
+
 def validate_json_assets() -> None:
     zh_data = load_json(RELEASE_ZH)
+
+    raw_bytes = RELEASE_ZH.read_bytes()
+    if raw_bytes.startswith(b"\xef\xbb\xbf"):
+        fail("dist/zh-CN.json must not contain a UTF-8 BOM")
 
     chinese_values = sum(1 for value in zh_data.values() if has_cjk(value))
     chinese_ratio = chinese_values / len(zh_data)
@@ -72,12 +188,46 @@ def validate_json_assets() -> None:
         sample = ", ".join(empty_values[:10])
         fail(f"translation file contains empty string values: {sample}")
 
+    # Check case-insensitive key collisions (which crash PowerShell 5.1 ConvertFrom-Json)
+    lower_map: dict[str, list[str]] = collections.defaultdict(list)
+    for k in zh_data:
+        lower_map[k.lower()].append(k)
+    collisions = [ks for ks in lower_map.values() if len(ks) > 1]
+    if collisions:
+        fail(f"dist/zh-CN.json contains case-insensitive key collisions: {collisions[:5]}")
+
+    # Check ICU syntax and quality regressions across all keys
+    icu_errors: list[tuple[str, list[str]]] = []
+    regression_hits: list[tuple[str, str]] = []
+    for k, val in zh_data.items():
+        if not isinstance(val, str):
+            fail(f"non-string value at key {k!r}")
+        errs = parse_icu_ast(val)
+        if errs:
+            icu_errors.append((k, errs))
+        for name, pat in REGRESSION_PATTERNS:
+            if pat.search(val):
+                regression_hits.append((name, k))
+                break
+
+    if icu_errors:
+        fail(f"ICU MessageFormat syntax errors in {len(icu_errors)} keys, sample: {icu_errors[:5]}")
+    if regression_hits:
+        fail(f"Translation quality regression patterns in {len(regression_hits)} keys, sample: {regression_hits[:5]}")
+
     print("[OK] JSON assets")
     print(f"     zh-CN release keys:   {len(zh_data)}")
     print(f"     values with Chinese:  {chinese_values} ({chinese_ratio:.2%})")
+    print("     ICU AST & quality:    0 syntax errors, 0 regression hits, 0 case collisions")
 
-    if REFERENCE_EN.exists():
-        en_data = load_json(REFERENCE_EN)
+    ref_candidates = [REFERENCE_EN]
+    local_app_en = Path(os.environ.get("LOCALAPPDATA", "")) / "Claude-Chinese-Patch" / "en-US-original.json"
+    if local_app_en.is_file():
+        ref_candidates.append(local_app_en)
+
+    ref_path = next((p for p in ref_candidates if p.exists()), None)
+    if ref_path is not None:
+        en_data = load_json(ref_path)
         en_keys = set(en_data)
         zh_keys = set(zh_data)
         matched_keys = en_keys & zh_keys
@@ -88,7 +238,7 @@ def validate_json_assets() -> None:
         if coverage < MIN_COVERAGE:
             fail(f"translation coverage is {coverage:.2%}, expected at least {MIN_COVERAGE:.0%}")
 
-        print(f"     en-US reference keys: {len(en_data)}")
+        print(f"     en-US reference keys: {len(en_data)} ({ref_path.name})")
         print(f"     matched keys:         {len(matched_keys)} ({coverage:.2%})")
         print(f"     missing reference:    {len(missing_keys)}")
         print(f"     extra release keys:   {len(extra_keys)}")
@@ -110,30 +260,65 @@ def validate_readme_stats() -> None:
 
 
 def validate_powershell_syntax() -> None:
-    ps_cmd = shutil.which("pwsh") or shutil.which("powershell")
-    if not ps_cmd:
-        print("[SKIP] PowerShell syntax check (neither pwsh nor powershell found in PATH)")
+    engines: list[tuple[str, str]] = []
+    ps5 = shutil.which("powershell")
+    ps7 = shutil.which("pwsh")
+    if ps5:
+        engines.append(("PowerShell 5.1", ps5))
+    if ps7 and ps7 != ps5:
+        engines.append(("PowerShell 7+", ps7))
+
+    if not engines:
+        print("[SKIP] PowerShell syntax check (neither powershell nor pwsh found in PATH)")
         return
 
-    for script in POWERSHELL_SCRIPTS:
-        if not script.exists():
-            continue
-        escaped_path = str(script.resolve()).replace("'", "''")
-        cmd = (
-            f"$tokens = $null; $errors = $null; "
-            f"$null = [System.Management.Automation.Language.Parser]::ParseFile('{escaped_path}', [ref]$tokens, [ref]$errors); "
-            f"if ($errors.Count) {{ $errors | ForEach-Object {{ Write-Error $_.Message }}; exit 1 }}"
-        )
+    for label, ps_cmd in engines:
+        for script in POWERSHELL_SCRIPTS:
+            if not script.exists():
+                continue
+            escaped_path = str(script.resolve()).replace("'", "''")
+            cmd = (
+                f"$tokens = $null; $errors = $null; "
+                f"$null = [System.Management.Automation.Language.Parser]::ParseFile('{escaped_path}', [ref]$tokens, [ref]$errors); "
+                f"if ($errors.Count) {{ $errors | ForEach-Object {{ Write-Error (\"Line \" + $_.Extent.StartLineNumber + \": \" + $_.Message) }}; exit 1 }}"
+            )
+            res = subprocess.run(
+                [ps_cmd, "-NoProfile", "-Command", cmd],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            if res.returncode != 0:
+                fail(f"{label} syntax error in {script.relative_to(ROOT)}: {res.stderr}")
+            print(f"[OK] {label} syntax: {script.relative_to(ROOT)}")
+
+
+def validate_bash_syntax() -> None:
+    install_sh = ROOT / "install.sh"
+    if not install_sh.exists():
+        return
+    if b"\r\n" in install_sh.read_bytes():
+        fail("install.sh contains CRLF line endings; must use LF only")
+    bash_cmd = shutil.which("bash")
+    # On Windows, System32/bash.exe is the WSL launcher stub which fails if no WSL distro is running
+    if os.name == "nt" and bash_cmd and "system32" in bash_cmd.lower():
+        git_bash = Path(os.environ.get("ProgramFiles", "")) / "Git" / "bin" / "bash.exe"
+        bash_cmd = str(git_bash) if git_bash.exists() else None
+    if bash_cmd:
         res = subprocess.run(
-            [ps_cmd, "-NoProfile", "-Command", cmd],
+            [bash_cmd, "-n", "install.sh"],
+            cwd=ROOT,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
         )
         if res.returncode != 0:
-            fail(f"PowerShell syntax error in {script.relative_to(ROOT)}: {res.stderr}")
-        print(f"[OK] PowerShell syntax: {script.relative_to(ROOT)}")
+            fail(f"Bash syntax error in install.sh: {res.stderr}")
+        print("[OK] Bash syntax: install.sh")
+    else:
+        print("[OK] LF line-ending check: install.sh")
 
 
 def validate_python_syntax() -> None:
@@ -157,9 +342,11 @@ def validate_no_local_absolute_paths() -> None:
     scanned_suffixes = {".bat", ".md", ".ps1", ".py", ".toml", ".yml"}
     allowed_paths = {
         ROOT / "README.md",
+        ROOT / "README.en.md",
         ROOT / "scripts" / "validate.py",
         ROOT / "SEO_GEO_INDEX.md",
         ROOT / "PROJECT.md",
+        ROOT / "docs" / "PROJECT.md",
         ROOT / ".github" / "pull_request_template.md",
     }
 
@@ -245,6 +432,7 @@ def main() -> None:
     validate_no_obvious_secrets()
     validate_no_local_absolute_paths()
     validate_python_syntax()
+    validate_bash_syntax()
     if not args.skip_powershell:
         validate_powershell_syntax()
 

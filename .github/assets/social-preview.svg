@@ -63,29 +63,29 @@
   <g transform="translate(100, 410)">
     <!-- Badge 1 -->
     <rect x="0" y="0" width="240" height="70" rx="14" fill="url(#cardGrad)" stroke="#44352b" stroke-width="1.5"/>
-    <text x="20" y="32" font-family="sans-serif" font-size="14" font-weight="700" fill="#f59e0b">UAC 自动提权</text>
-    <text x="20" y="52" font-family="sans-serif" font-size="13" fill="#d6d3d1">弹窗一键确认，免手动CMD</text>
+    <text x="20" y="32" font-family="sans-serif" font-size="14" font-weight="700" fill="#f59e0b">智能按需提权</text>
+    <text x="20" y="52" font-family="sans-serif" font-size="13" fill="#d6d3d1">Win32免弹窗 · 商店版一键UAC</text>
 
     <!-- Badge 2 -->
     <rect x="260" y="0" width="240" height="70" rx="14" fill="url(#cardGrad)" stroke="#44352b" stroke-width="1.5"/>
-    <text x="280" y="32" font-family="sans-serif" font-size="14" font-weight="700" fill="#4ade80">权限绝对穿透</text>
-    <text x="280" y="52" font-family="sans-serif" font-size="13" fill="#d6d3d1">接管 TrustedInstaller 锁</text>
+    <text x="280" y="32" font-family="sans-serif" font-size="14" font-weight="700" fill="#4ade80">22,337 词条 100%</text>
+    <text x="280" y="52" font-family="sans-serif" font-size="13" fill="#d6d3d1">ICU AST全检0错 · 零BOM合并</text>
 
     <!-- Badge 3 -->
     <rect x="520" y="0" width="240" height="70" rx="14" fill="url(#cardGrad)" stroke="#44352b" stroke-width="1.5"/>
-    <text x="540" y="32" font-family="sans-serif" font-size="14" font-weight="700" fill="#fbbf24">20/20 全绿</text>
-    <text x="540" y="52" font-family="sans-serif" font-size="13" fill="#d6d3d1">双引擎 MSIX / Win32 测试</text>
+    <text x="540" y="32" font-family="sans-serif" font-size="14" font-weight="700" fill="#fbbf24">23/23 全绿</text>
+    <text x="540" y="52" font-family="sans-serif" font-size="13" fill="#d6d3d1">PS 5.1 / 7+ / macOS / Linux</text>
 
     <!-- Badge 4 -->
     <rect x="780" y="0" width="240" height="70" rx="14" fill="url(#cardGrad)" stroke="#44352b" stroke-width="1.5"/>
-    <text x="800" y="32" font-family="sans-serif" font-size="14" font-weight="700" fill="#f97316">双模极速自愈</text>
-    <text x="800" y="52" font-family="sans-serif" font-size="13" fill="#d6d3d1">开机守卫 + 15分钟心跳</text>
+    <text x="800" y="32" font-family="sans-serif" font-size="14" font-weight="700" fill="#f97316">全平台自愈守护</text>
+    <text x="800" y="52" font-family="sans-serif" font-size="13" fill="#d6d3d1">10秒轻量心跳 · 升级秒级接管</text>
   </g>
 
   <!-- Footer Info -->
   <g transform="translate(100, 540)">
     <text x="0" y="30" font-family="Consolas, Monaco, monospace" font-size="16" fill="#f59e0b">
-      irm https://raw.githubusercontent.com/good9527/Claude-Desktop-Chinese/main/install.ps1 | iex
+      irm https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/install.ps1 | iex
     </text>
     <text x="960" y="30" font-family="sans-serif" font-size="15" font-weight="600" fill="#78716c">
       github.com/good9527
