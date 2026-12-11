@@ -242,8 +242,8 @@ class Tier1FeatureCoverageTests(unittest.TestCase):
         # Check if Schema.org JSON-LD exists in README.md, SEO_GEO_INDEX.md, or sitemap.json
         candidate_files = [
             ROOT_DIR / "README.md",
-            ROOT_DIR / "SEO_GEO_INDEX.md",
-            ROOT_DIR / "sitemap.json",
+            ROOT_DIR / "docs" / "SEO_GEO_INDEX.md",
+            ROOT_DIR / "docs" / "sitemap.json",
         ]
 
         found_schemas = 0

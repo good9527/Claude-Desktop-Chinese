@@ -438,12 +438,46 @@ PY
     [ -n "$I18N_FILE" ] && exit 0 || exit 1
 fi
 
+find_claude_asar() {
+    local base_dirs=(
+        "/Applications/Claude.app/Contents/Resources"
+        "$HOME/Applications/Claude.app/Contents/Resources"
+        "/opt/Claude/resources"
+        "/opt/claude-desktop/resources"
+        "/usr/share/claude/resources"
+        "/usr/lib/claude-desktop/resources"
+        "$HOME/.local/share/claude/resources"
+        "$HOME/.local/share/claude-desktop/resources"
+    )
+    if [ -n "$CUSTOM_PATH" ] && [ -d "$CUSTOM_PATH" ]; then
+        base_dirs=("$CUSTOM_PATH" "${base_dirs[@]}")
+    fi
+    local d
+    for d in "${base_dirs[@]}"; do
+        if [ -d "$d" ]; then
+            local hit
+            hit=$(find "$d" -maxdepth 3 \( -name "ion-dist.asar" -o -name "app.asar" \) 2>/dev/null | head -n 1 || true)
+            if [ -n "$hit" ]; then
+                printf '%s\n' "$hit"
+                return 0
+            fi
+        fi
+    done
+    return 0
+}
+
 if [ "$ACTION" = "doctor" ]; then
     echo "=========================================================="
     echo "       Claude Desktop Chinese Patch System Doctor (Unix)  "
     echo "=========================================================="
     echo "  * OS / Arch        : $(uname -s) $(uname -m)"
     echo "  * Language File    : ${I18N_FILE:-NOT FOUND}"
+    if [ -z "$I18N_FILE" ]; then
+        ASAR_FILE="$(find_claude_asar)"
+        if [ -n "$ASAR_FILE" ]; then
+            echo "  * Packed Archive   : $ASAR_FILE (i18n packed in .asar)"
+        fi
+    fi
     CJK_COUNT=0
     if [ -n "$I18N_FILE" ] && [ -f "$I18N_FILE" ]; then
         CJK_COUNT="$(cjk_count_file "$I18N_FILE")"
@@ -473,7 +507,12 @@ if [ "$ACTION" = "restore" ]; then
 fi
 
 if [ -z "$I18N_FILE" ] || [ ! -f "$I18N_FILE" ]; then
-    echo "Error: Claude Desktop en-US.json not found. Please ensure Claude Desktop is installed." >&2
+    ASAR_FILE="$(find_claude_asar)"
+    if [ -n "$ASAR_FILE" ]; then
+        echo "Error: Found packed Claude archive ($ASAR_FILE), but unpacked en-US.json was not present. Please report your Claude version on GitHub Issues." >&2
+    else
+        echo "Error: Claude Desktop en-US.json not found. Please ensure Claude Desktop is installed." >&2
+    fi
     exit 1
 fi
 

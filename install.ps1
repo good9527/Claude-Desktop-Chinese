@@ -267,6 +267,23 @@ function Find-ClaudeI18nFile {
     return $null
 }
 
+function Find-ClaudeAsarArchive {
+    $roots = New-Object System.Collections.Generic.List[string]
+    if ($Path -and (Test-Path -LiteralPath $Path)) { $roots.Add($Path) }
+    $appx = Get-AppxPackage -Name "*Claude*" -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1
+    if ($appx -and $appx.InstallLocation) { $roots.Add($appx.InstallLocation) }
+    foreach ($dir in @("$env:LOCALAPPDATA\AnthropicClaude", "$env:LOCALAPPDATA\Programs\Claude", "$env:ProgramFiles\Claude", "${env:ProgramFiles(x86)}\Claude")) {
+        if (Test-Path -LiteralPath $dir) { $roots.Add($dir) }
+    }
+    foreach ($r in $roots) {
+        foreach ($name in @("ion-dist.asar", "app.asar")) {
+            $hit = Get-ChildItem -LiteralPath $r -Filter $name -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($hit) { return $hit.FullName }
+        }
+    }
+    return $null
+}
+
 function Ensure-WritableFile {
     param([string]$FilePath)
     if (-not (Test-Path -LiteralPath $FilePath)) { return $false }
@@ -428,6 +445,10 @@ function Resolve-Dictionary {
 function Invoke-InstallPatch {
     $i18nFile = Find-ClaudeI18nFile
     if (-not $i18nFile) {
+        $asarFile = Find-ClaudeAsarArchive
+        if ($asarFile) {
+            throw "Found Claude archive ($asarFile), but unpacked i18n/en-US.json was not present. Please report your Claude version on GitHub Issues for .asar support."
+        }
         throw "Could not locate Claude Desktop installation. Please ensure Claude is installed."
     }
 
@@ -611,9 +632,10 @@ function Invoke-ClaudeDoctorDiagnostics {
 
     Write-Host "`n[2/5] Claude Installation & Target Detection:" -ForegroundColor Yellow
     $targetFile = Find-ClaudeI18nFile
+    $asarFile = if (-not $targetFile) { Find-ClaudeAsarArchive } else { $null }
     $isStore = if ($targetFile -like "*WindowsApps*") { "Windows Store (MSIX Package)" } else { "Standard Win32 Application" }
-    Write-Host "  * Target Type            : $(if ($targetFile) { $isStore } else { 'NOT FOUND [FAIL]' })" -ForegroundColor $(if ($targetFile) { "White" } else { "Red" })
-    Write-Host "  * Language File Path     : $(if ($targetFile) { $targetFile } else { 'NOT FOUND' })" -ForegroundColor White
+    Write-Host "  * Target Type            : $(if ($targetFile) { $isStore } elseif ($asarFile) { 'ASAR Packed Archive [UNSUPPORTED_LAYOUT]' } else { 'NOT FOUND [FAIL]' })" -ForegroundColor $(if ($targetFile) { "White" } else { "Red" })
+    Write-Host "  * Language File Path     : $(if ($targetFile) { $targetFile } elseif ($asarFile) { $asarFile + ' (packed)' } else { 'NOT FOUND' })" -ForegroundColor White
 
     Write-Host "`n[3/5] Chinese Language File & ACL Permission Status:" -ForegroundColor Yellow
     $fileWritable = $false

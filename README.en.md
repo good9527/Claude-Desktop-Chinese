@@ -4,21 +4,21 @@
 
 <div align="center">
 
-[简体中文](README.md) | **English**
+[简体中文](README.md) · **English**
 
 # Anthropic Claude Desktop Chinese Localization & Self-Healing Patch
-### ⚡ Windows Store ACL Penetration · 22,337 Keys (100% Coverage) · Auto-Healing Daemon · Zero-BOM Merge
+### Windows Store ACL Penetration · 22,337 Keys (100% Coverage) · Auto-Healing Daemon · Zero-BOM Merge
 
-[![Release](https://img.shields.io/github/v/release/good9527/Claude-Desktop-Chinese?style=flat-square&color=d97706&label=Release)](https://github.com/good9527/Claude-Desktop-Chinese/releases)
-[![CI Build](https://img.shields.io/github/actions/workflow/status/good9527/Claude-Desktop-Chinese/ci.yml?style=flat-square&label=CI%20Build)](https://github.com/good9527/Claude-Desktop-Chinese/actions)
-[![Tests](https://img.shields.io/badge/Tests-23%2F23%20Passed-38ef7d?style=flat-square)](https://github.com/good9527/Claude-Desktop-Chinese)
-[![Coverage](https://img.shields.io/badge/Coverage-100%25%20(22337%20Keys)-f59e0b?style=flat-square)](https://github.com/good9527/Claude-Desktop-Chinese)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20(Win32%20%26%20MSIX)%20%7C%20macOS%20%7C%20Linux-blue?style=flat-square)](https://github.com/good9527/Claude-Desktop-Chinese)
-[![License](https://img.shields.io/badge/License-MIT-a855f7?style=flat-square)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/good9527/Claude-Desktop-Chinese?style=flat-square&color=d97706&labelColor=18181b&label=Release)](https://github.com/good9527/Claude-Desktop-Chinese/releases)
+[![CI Build](https://img.shields.io/github/actions/workflow/status/good9527/Claude-Desktop-Chinese/ci.yml?style=flat-square&labelColor=18181b&label=CI)](https://github.com/good9527/Claude-Desktop-Chinese/actions)
+[![Tests](https://img.shields.io/badge/Tests-23%2F23_Passed-16a34a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
+[![Coverage](https://img.shields.io/badge/Coverage-100%25_(22337_Keys)-d97706?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
+[![Platform](https://img.shields.io/badge/Platform-Windows_%C2%B7_macOS_%C2%B7_Linux-27272a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
+[![License](https://img.shields.io/badge/License-MIT-27272a?style=flat-square&labelColor=18181b)](LICENSE)
 
-**Zero-dependency Simplified Chinese (`zh-CN`) localization patch and permanent update-resilient auto-healing system for Anthropic Claude Desktop.**
+**Zero-dependency Simplified Chinese (`zh-CN`) localization patch and update-resilient auto-healing system for Anthropic Claude Desktop.**
 
-[⚡ Quick Install](#quick-install) • [🆕 v2.0.0 Highlights](#whats-new) • [🧰 CLI Reference](#cli-reference) • [📋 Compatibility](#compatibility) • [🩺 Doctor Diagnostics](#doctor) • [🤖 FAQ](#faq)
+[Quick Install](#quick-install) · [v2.0 Highlights](#whats-new) · [CLI Reference](#cli-reference) · [Compatibility](#compatibility) · [Doctor](#doctor) · [Ecosystem](#ecosystem) · [FAQ](#faq)
 
 </div>
 
@@ -29,32 +29,32 @@
 </p>
 
 <a id="whats-new"></a>
-## 🆕 What's New in v2.0.0
+## `01` · What's New in v2.0
 
 - **4,933 Entries Re-translated & Audited**: Eliminated machine-translated fragments, recursive term bugs, ICU MessageFormat syntax errors, and React-Intl tag mismatches — reaching **22,337 keys** with **100.00% coverage** of the official desktop strings and **0 ICU AST errors**.
 - **PowerShell 5.1 & 7+ Case-Sensitive Zero-BOM Engine**: Replaced PS 7-only syntax and case-insensitive `ConvertFrom-Json` with an ordinal case-sensitive dictionary engine outputting clean UTF-8 without BOM.
 - **Smart On-Demand Elevation**: Win32 user-directory installs run silently with no UAC prompt; protected Microsoft Store (`WindowsApps`) installs trigger UAC once and forward all CLI flags cleanly.
 - **Cross-Platform Auto-Healing Parity**: Windows triple-layer persistence (10s lightweight metadata loop + single-instance mutex), macOS `LaunchAgents` (60s interval), and Linux `systemd --user` timer / `cron` fallback.
-- **23/23 Automated E2E Tests**: Full ICU AST validation, case-collision guards, regression pattern checks, and live Windows PowerShell 5.1 zero-BOM merge testing.
+- **Upstream Diff & `.asar` Diagnostics**: Added `scripts/diff_upstream.py` to extract new upstream strings incrementally and proactive `.asar` archive detection in installers and `-Doctor`.
 
 ---
 
 <a id="quick-install"></a>
-## ⚡ Quick Install
+## `02` · Quick Install
 
-### 🪟 Windows (PowerShell)
+### Windows (PowerShell)
 
 ```powershell
 irm https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/install.ps1 | iex
 ```
 
-### 🍎 macOS & 🐧 Linux (Terminal)
+### macOS & Linux (Terminal)
 
 ```bash
 curl -fsSL https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/install.sh | bash
 ```
 
-### 📦 Offline / Air-Gapped Setup
+### Offline / Air-Gapped Setup
 
 1. Download `Claude-Desktop-Chinese-Universal-Offline.zip` from [Releases](https://github.com/good9527/Claude-Desktop-Chinese/releases).
 2. Extract and run:
@@ -64,7 +64,7 @@ curl -fsSL https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/i
 ---
 
 <a id="cli-reference"></a>
-## 🧰 CLI Reference
+## `03` · CLI Reference
 
 | Action | Windows (`install.ps1`) | macOS / Linux (`install.sh`) |
 |---|---|---|
@@ -72,7 +72,7 @@ curl -fsSL https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/i
 | 100-point system health doctor | `-Doctor` (`-doc`, `-diag`) | `--doctor` (`--diag`) |
 | Status check / JSON schema output | `-Check -Json` (`-c -Json`) | `--check --json` (`-c --json`) |
 | Auto-heal daemon control | `-Daemon enable\|disable\|status` | `--daemon enable\|disable\|status` |
-| Offline mode (cached/local dict) | `-Offline` | `--offline` |
+| Offline mode (cached / local dict) | `-Offline` | `--offline` |
 | Custom install or `en-US.json` path | `-Path "<path>"` (`-p`) | `--path "<path>"` (`-p`) |
 | Quiet / non-interactive mode | `-Quiet` (`-q`, `-Silent`) | `--quiet` (`-q`, `--silent`) |
 | Restore English & stop daemon | `-Restore` / `-Uninstall` (`-r` / `-u`) | `--restore` / `--uninstall` (`-r` / `-u`) |
@@ -80,22 +80,22 @@ curl -fsSL https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/i
 ---
 
 <a id="compatibility"></a>
-## 📋 Compatibility Matrix
+## `04` · Compatibility Matrix
 
 | Distribution | Detection | Permission Handling | Auto-Healing Daemon |
 |---|---|---|---|
-| **Windows Store (MSIX)** | ✅ Auto-detected | ✅ On-demand UAC + `takeown`/`icacls` | ✅ Task Scheduler + Registry + Startup (10s) |
-| **Windows Win32 Installer** | ✅ Auto-detected | ✅ Silent user-space write | ✅ Triple-layer daemon (10s) |
-| **macOS (Apple Silicon / Intel)** | ✅ `install.sh` | ✅ Standard / `sudo` | ✅ `~/Library/LaunchAgents` (60s) |
-| **Linux (Desktop standard paths)** | ✅ `install.sh` | ✅ Standard / `sudo` | ✅ `systemd --user` timer / `cron` |
+| **Windows Store (MSIX)** | ✓ Auto-detected | ✓ On-demand UAC + `takeown`/`icacls` | ✓ Task Scheduler + Registry + Startup (10s) |
+| **Windows Win32 Installer** | ✓ Auto-detected | ✓ Silent user-space write | ✓ Triple-layer daemon (10s) |
+| **macOS (Apple Silicon / Intel)** | ✓ `install.sh` | ✓ Standard / `sudo` | ✓ `~/Library/LaunchAgents` (60s) |
+| **Linux (Desktop standard paths)** | ✓ `install.sh` | ✓ Standard / `sudo` | ✓ `systemd --user` timer / `cron` |
 
 > [!NOTE]
-> This patch targets unpacked `ion-dist/i18n/en-US.json` language resources and never modifies MCP configs, prompts, or model output. If a future Claude Desktop release packages `en-US.json` inside an `.asar` archive on your system, please open an [Issue](https://github.com/good9527/Claude-Desktop-Chinese/issues) with your version and install layout.
+> This patch targets unpacked `ion-dist/i18n/en-US.json` language resources and never modifies MCP configs, prompts, or model output. If a future Claude Desktop release packages `en-US.json` inside an `.asar` archive, the installer and `-Doctor` will surface the detected archive path so you can report it via [GitHub Issues](https://github.com/good9527/Claude-Desktop-Chinese/issues).
 
 ---
 
 <a id="doctor"></a>
-## 🩺 Doctor Diagnostics
+## `05` · Doctor Diagnostics
 
 ```powershell
 # Windows
@@ -109,8 +109,23 @@ Inspects OS/PowerShell compatibility, Claude target detection, JSON integrity & 
 
 ---
 
+<a id="ecosystem"></a>
+## `06` · Open-Source Ecosystem
+
+All 5 public projects maintained by [good9527](https://github.com/good9527):
+
+| Repository | Focus | Highlights |
+|---|---|---|
+| [**Claude-Desktop-Chinese ↗**](https://github.com/good9527/Claude-Desktop-Chinese) | Claude Desktop Localization | This repo — 22,337 keys (100% coverage), MSIX ACL bypass, PS 5.1/7+ zero-BOM & auto-heal |
+| [**Antigravity-Chinese-Patch ↗**](https://github.com/good9527/Antigravity-Chinese-Patch) | Google Antigravity Localization | Zero-dependency hot-patch, quota timer localization & 4-tier self-healing |
+| [**win-automation-mcp ↗**](https://github.com/good9527/win-automation-mcp) | Windows Desktop MCP Server | Native Win32 / UIAutomation APIs, millisecond latency, 100% offline |
+| [**ovobj-converter ↗**](https://github.com/good9527/ovobj-converter) | Ovital Binary Vector Toolkit | Native `.ovobj` binary decoder/encoder & multi-format GIS/CAD converter |
+| [**china-medical-insurance ↗**](https://github.com/good9527/china-medical-insurance) | Medical Insurance Policy Engine | 348 pooling regions, 7,184 automated assertions, [Live Demo ↗](https://good9527.github.io/china-medical-insurance/) |
+
+---
+
 <a id="faq"></a>
-## 🤖 FAQ
+## `07` · FAQ
 
 - **Q: Why does Windows Store Claude prompt for UAC?**  
   Windows Store apps live in `C:\Program Files\WindowsApps`, protected by `TrustedInstaller`. The installer automatically requests UAC once when patching Store builds; standard Win32 installs require zero elevation.
@@ -121,7 +136,7 @@ Inspects OS/PowerShell compatibility, Claude target detection, JSON integrity & 
 
 ---
 
-## ⚖️ Disclaimer
+## Disclaimer · Contact
 
-- This project is an open-source technical study for personal learning and accessibility.
-- All original UI text and trademarks remain the property of Anthropic.
+- This project is an open-source technical study for personal learning and accessibility; original UI copy and trademarks remain the property of Anthropic.
+- Contact: [keepkid0824@gmail.com](mailto:keepkid0824@gmail.com) · [github.com/good9527](https://github.com/good9527)

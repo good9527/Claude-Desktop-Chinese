@@ -128,15 +128,17 @@ jobs:
               ('install.sh', 'install.sh'),
               ('watcher/watcher.ps1', 'watcher/watcher.ps1'),
               ('README.md', 'README.md'),
+              ('README.en.md', 'README.en.md'),
               ('LICENSE', 'LICENSE'),
           ]
 
-          with zipfile.ZipFile(f'{pkg_name}.zip', 'w', zipfile.ZIP_DEFLATED) as zf:
-              for arc_name, src in files:
-                  if os.path.exists(src):
-                      zf.write(src, arc_name)
+          for zip_name in (f'{pkg_name}.zip', 'Claude-Desktop-Chinese-Universal-Offline.zip'):
+              with zipfile.ZipFile(zip_name, 'w', zipfile.ZIP_DEFLATED) as zf:
+                  for arc_name, src in files:
+                      if os.path.exists(src):
+                          zf.write(src, arc_name)
 
-          print(f'[OK] Built {pkg_name}.zip with {keys} translation keys')
+          print(f'[OK] Built {pkg_name}.zip & Claude-Desktop-Chinese-Universal-Offline.zip with {keys} translation keys')
           "
         env:
           GITHUB_REF_NAME: ${{ github.ref_name }}
@@ -153,13 +155,13 @@ jobs:
           files: Claude-Desktop-Chinese-*.zip
           generate_release_notes: true
           body: |
-            ## 📦 Claude Desktop 中文汉化补丁 ${{ github.ref_name }}
+            ## Claude Desktop 中文汉化补丁 ${{ github.ref_name }}
 
             ### 亮点
-            - ✅ **${{ steps.keycount.outputs.count }}+ 条精准翻译词条** — 完整覆盖官方最新版
-            - ✅ 支持 Windows Store 版、Windows 独立版、macOS、Linux
-            - ✅ 三级自愈守护（官方自动更新后极速自动恢复汉化）
-            - ✅ 零依赖 — 原生支持 Windows PowerShell 5.1 / 7+、macOS 与 Linux
+            - **${{ steps.keycount.outputs.count }} 条精准翻译词条** — 100% 覆盖官方桌面版语言键
+            - 支持 Windows Store (MSIX)、Windows Win32、macOS 与 Linux
+            - 零依赖双引擎 — 兼容 Windows PowerShell 5.1 / 7+，无 BOM 大小写敏感合并
+            - 全平台自愈守护 — 官方升级后自动恢复中文界面
 
             ### 一键安装
             **Windows:**
@@ -172,4 +174,4 @@ jobs:
             ```
 
             ### 离线安装
-            下载 `Claude-Desktop-Chinese-${{ github.ref_name }}.zip` → 解压 → Windows 双击 `install.bat`（或运行 `install.ps1`），macOS / Linux 运行 `bash install.sh`
+            下载 `Claude-Desktop-Chinese-Universal-Offline.zip`（或 `Claude-Desktop-Chinese-${{ github.ref_name }}.zip`）→ 解压 → Windows 双击 `install.bat`（或运行 `install.ps1 -Offline`），macOS / Linux 运行 `bash install.sh --offline`
