@@ -120,9 +120,9 @@ All 5 public projects maintained by [good9527](https://github.com/good9527):
 |---|---|---|
 | [**Claude-Desktop-Chinese ↗**](https://github.com/good9527/Claude-Desktop-Chinese) | Claude Desktop Localization | This repo — 22,337 keys (100% coverage), MSIX ACL bypass, PS 5.1/7+ zero-BOM & auto-heal |
 | [**Antigravity-Chinese-Patch ↗**](https://github.com/good9527/Antigravity-Chinese-Patch) | Google Antigravity Localization | Zero-dependency hot-patch, quota timer localization & 4-tier self-healing |
-| [**win-automation-mcp ↗**](https://github.com/good9527/win-automation-mcp) | Windows Desktop MCP Server | Native Win32 / UIAutomation APIs, millisecond latency, 100% offline |
+| [**win-automation-mcp ↗**](https://github.com/good9527/win-automation-mcp) | Windows Desktop MCP Server | Compact 9 / Expert 111 dual-profile, WinRT OCR, millisecond offline Win32/UIA control |
 | [**ovobj-converter ↗**](https://github.com/good9527/ovobj-converter) | Ovital Binary Vector Toolkit | Native `.ovobj` binary decoder/encoder & multi-format GIS/CAD converter |
-| [**china-medical-insurance ↗**](https://github.com/good9527/china-medical-insurance) | Medical Insurance Policy Engine | 348 pooling regions, 7,184 automated assertions, [Live Demo ↗](https://good9527.github.io/china-medical-insurance/) |
+| [**china-medical-insurance ↗**](https://github.com/good9527/china-medical-insurance) | Medical Insurance Policy Engine | 348 pooling regions, 17,794 automated assertions, [Live Demo ↗](https://good9527.github.io/china-medical-insurance/) |
 
 ---
 

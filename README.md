@@ -211,9 +211,9 @@ graph LR
 |---|---|---|
 | [**Claude-Desktop-Chinese ↗**](https://github.com/good9527/Claude-Desktop-Chinese) | **Claude 桌面版汉化补丁** | 本项目 — 攻破微软商店权限锁 · 22,337 词条 100% 精译 · 全平台自愈守护 |
 | [**Antigravity-Chinese-Patch ↗**](https://github.com/good9527/Antigravity-Chinese-Patch) | **Google Antigravity 汉化补丁** | 零依赖原生热注入 · 动态额度倒计时解析 · 10s 级极速自愈 |
-| [**win-automation-mcp ↗**](https://github.com/good9527/win-automation-mcp) | **Windows 桌面自动化 MCP** | 原生 Win32 / UIAutomation API · 毫秒级键鼠与窗口控制 · 完全离线 |
+| [**win-automation-mcp ↗**](https://github.com/good9527/win-automation-mcp) | **Windows 桌面自动化 MCP** | Compact 9 / Expert 111 双模工具 · WinRT OCR · 毫秒级离线键鼠与窗口控制 |
 | [**ovobj-converter ↗**](https://github.com/good9527/ovobj-converter) | **Ovital 二进制矢量转换器** | 高性能解析与编码奥维 <code>.ovobj</code> 原生二进制矢量 · 多格式 GIS/CAD 工具箱 |
-| [**china-medical-insurance ↗**](https://github.com/good9527/china-medical-insurance) | **全国医保待遇估算知识库** | 覆盖 348 个统筹区 · 7,184 项法规断言核验 · <a href="https://good9527.github.io/china-medical-insurance/">在线即开即用 ↗</a> |
+| [**china-medical-insurance ↗**](https://github.com/good9527/china-medical-insurance) | **全国医保待遇估算知识库** | 覆盖 348 个统筹区 · 17,794 项法规断言核验 · <a href="https://good9527.github.io/china-medical-insurance/">在线即开即用 ↗</a> |
 
 ---
 
