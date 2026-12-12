@@ -45,6 +45,7 @@ jobs:
           Copy-Item -Path "watcher" -Destination $releaseDir -Recurse -Force -ErrorAction SilentlyContinue
           Copy-Item -Path "install.sh" -Destination $releaseDir -Force -ErrorAction SilentlyContinue
           Copy-Item -Path "README.md" -Destination $releaseDir -Force
+          Copy-Item -Path "README.en.md" -Destination $releaseDir -Force -ErrorAction SilentlyContinue
           Copy-Item -Path "LICENSE" -Destination $releaseDir -Force -ErrorAction SilentlyContinue
 
           $zipName = "Claude-Desktop-Chinese-Universal-Offline.zip"

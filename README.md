@@ -11,7 +11,7 @@
 
 [![Release](https://img.shields.io/github/v/release/good9527/Claude-Desktop-Chinese?style=flat-square&color=d97706&labelColor=18181b&label=Release)](https://github.com/good9527/Claude-Desktop-Chinese/releases)
 [![CI Build](https://img.shields.io/github/actions/workflow/status/good9527/Claude-Desktop-Chinese/ci.yml?style=flat-square&labelColor=18181b&label=CI)](https://github.com/good9527/Claude-Desktop-Chinese/actions)
-[![Tests](https://img.shields.io/badge/Tests-23%2F23_Passed-16a34a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
+[![Tests](https://img.shields.io/badge/Tests-26%2F26_Passed-16a34a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![Coverage](https://img.shields.io/badge/Coverage-100%25_(22337_Keys)-d97706?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![Platform](https://img.shields.io/badge/Platform-Windows_%C2%B7_macOS_%C2%B7_Linux-27272a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![License](https://img.shields.io/badge/License-MIT-27272a?style=flat-square&labelColor=18181b)](LICENSE)
@@ -32,11 +32,11 @@
 <details open>
 <summary><h2>`01` · v2.0 重大升级亮点 (Deep Quality & Engine Overhaul)</h2></summary>
 
-- **4,933 条异常及缺失词条全量精译重修**：彻底清除半英半中机翻、258 处 `协同 (协同 (Cowork))` 嵌套错乱、9 处损坏 ICU 语法及 3 处 React-Intl 标签错位，词库扩展至 **22,337 条**，官方桌面词条覆盖率达 **100.00%**，中文词条占比 **98.22%**，全量 ICU AST 校验 **0 错误**。
-- **Windows PowerShell 5.1 / 7+ 双引擎零 BOM 合并**：重构 JSON 读写内核，彻底修复原生 Windows 10/11 PowerShell 5.1 下因大小写键碰撞与三元运算符导致的崩溃，严格输出**无 BOM UTF-8**，杜绝 Electron 解析异常。
-- **智能按需提权与完整参数透传**：Win32 客户端零弹窗静默安装；仅受保护的微软商店目录触发一次 UAC 并自动透传 `-Restore` / `-Path` / `-Offline` 等全部参数；远程 `irm | iex` 安装自动拉取并校验最新守护脚本。
-- **全平台自动自愈守护对齐**：Windows 三重持久化 + 10 秒轻量心跳与单实例互斥锁；macOS（`LaunchAgents`）与 Linux（`systemd --user` / `cron`）正式支持 `--daemon` 后台自动保活与 `--doctor` 体检。
-- **上游增量提取与 `.asar` 主动探测**：新增 `scripts/diff_upstream.py` 一键比对官方新版缺失词条，并在检测不到明文目录时主动探测 `.asar` 封装归档给出明确诊断提示。
+- **4,933 + 2,136 轮全量词条精译重修**：彻底清除全部半英半中机翻、258 处 `协同 (协同 (Cowork))` 嵌套错乱、9 处损坏 ICU 语法及 3 处 React-Intl 标签错位，词库扩展至 **22,337 条**，官方桌面词条覆盖率达 **100.00%**，全量 ICU AST 与标点校验 **0 错误**。
+- **SHA256 词库清单增量同步 (`dist/manifest.json`)**：在线安装先核验轻量清单哈希，本地已是最新时自动跳过重复下载，下载后二次验签再原子落盘。
+- **Windows PowerShell 5.1 / 7+ 双引擎零 BOM 合并**：重构 JSON 读写内核，彻底修复原生 Windows 10/11 PowerShell 5.1 下因大小写键碰撞与三元运算符导致的崩溃，严格输出**无 BOM UTF-8**。
+- **智能按需提权与 `-Restart` / `-Log` 实用参数**：Win32 客户端零弹窗静默安装；支持安装后自动重启客户端（`-Restart`）与直接查看守护日志（`-Log` / `--log`）。
+- **全平台自动自愈守护 & 上游增量探测**：Windows 三重持久化 + 10 秒轻量心跳；macOS（`LaunchAgents`）与 Linux（`systemd --user` / `cron`）支持 `--daemon`；内置 `scripts/diff_upstream.py` 与 `.asar` 归档主动探测。
 
 </details>
 
@@ -99,6 +99,8 @@ Windows (`install.ps1` / `uninstall.ps1`) 与 macOS/Linux (`install.sh`) 均支�
 | **系统深度体检 (100 分制)** | `-Doctor` (`-doc`, `-diag`) | `--doctor` (`--diag`) |
 | **状态检查 / JSON 输出** | `-Check -Json` (`-c -Json`) | `--check --json` (`-c --json`) |
 | **守护进程管理** | `-Daemon enable\|disable\|status` | `--daemon enable\|disable\|status` |
+| **安装并立即重启 Claude** | `-Restart` | *（手动重启或 `Cmd+R`）* |
+| **查看最近守护日志** | `-Log` | `--log` |
 | **纯离线安装 (不联网)** | `-Offline` | `--offline` |
 | **指定客户端 / 语言文件路径** | `-Path "<路径>"` (`-p`) | `--path "<路径>"` (`-p`) |
 | **静默模式** | `-Quiet` (`-q`, `-Silent`) | `--quiet` (`-q`, `--silent`) |
@@ -150,7 +152,7 @@ bash install.sh --doctor
 | **词条覆盖率与翻译深度** | – 仅数千条核心词，设置面板大量英文 | ✓ **22,337 词条 100% 全量精译，包含 MCP、Cowork 与制品** |
 | **增量字典安全合并** | – 覆盖导致官方新 key 缺失闪退白屏 | ✓ **大小写敏感零 BOM 合并 + 全量 ICU AST 校验，绝不闪退** |
 | **模型思考与代码保护** | – 误伤 Extended Thinking 或代码块 | ✓ **严格沙箱隔离，绝不篡改模型思考、Markdown 与用户输入** |
-| **工程质量与持续集成** | – 无自动化测试 | ✓ **23 项自动化端到端测试全通过，覆盖 PS 5.1 / macOS / Linux** |
+| **工程质量与持续集成** | – 无自动化测试 | ✓ **26 项自动化端到端测试全通过，覆盖 PS 5.1 / macOS / Linux** |
 
 ---
 

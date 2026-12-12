@@ -120,6 +120,7 @@ jobs:
 
           files = [
               ('dist/zh-CN.json', 'dist/zh-CN.json'),
+              ('dist/manifest.json', 'dist/manifest.json'),
               ('install.ps1', 'install.ps1'),
               ('install.bat', 'install.bat'),
               ('uninstall.ps1', 'uninstall.ps1'),

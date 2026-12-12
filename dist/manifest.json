@@ -1,0 +1,10 @@
+{
+  "project": "Claude-Desktop-Chinese",
+  "version": "2.1.0",
+  "file": "dist/zh-CN.json",
+  "sha256": "96ca81a0a589da3b9db265fd65529b66cc1da89890b7309902caff6069cf7d40",
+  "bytes": 1490081,
+  "key_count": 22337,
+  "cjk_count": 21929,
+  "cjk_ratio": 0.9817
+}

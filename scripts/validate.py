@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import ast
 import collections
+import hashlib
 import json
 import os
 import re
@@ -18,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE_EN = ROOT / "local" / "en-US.json"
 RELEASE_ZH = ROOT / "dist" / "zh-CN.json"
+RELEASE_MANIFEST = ROOT / "dist" / "manifest.json"
 
 POWERSHELL_SCRIPTS = (
     ROOT / "install.ps1",
@@ -30,6 +32,7 @@ PYTHON_SCRIPTS = (
     ROOT / "tools" / "legacy" / "create_hacked_enus.py",
     ROOT / "tools" / "legacy" / "merge.py",
     ROOT / "tools" / "legacy" / "merge2.py",
+    ROOT / "scripts" / "build_manifest.py",
     ROOT / "scripts" / "diff_upstream.py",
     ROOT / "scripts" / "validate.py",
     ROOT / "tools" / "legacy" / "split_chunks.py",
@@ -47,6 +50,9 @@ REGRESSION_PATTERNS = (
     ("chinglish_mixed_ascii", re.compile(r"(无法|正在)[a-zA-Z]{2,}")),
     ("chinglish_contraction", re.compile(r"您’re|它’s|可以’t")),
     ("spaced_zhipin", re.compile(r"([\u4e00-\u9fff，。！？：；、“”‘’（《【])\s+制品|制品\s+([\u4e00-\u9fff，。！？：；、“”‘’）》】])")),
+    ("triple_juhao", re.compile(r"。。。")),
+    ("mixed_ascii_cjk_verb", re.compile(r"(编辑|复制|删除|添加|查看|加载|搜索|创建|更新|打开|关闭|移除|禁用|启用|设置|使用|选择|输入|发送|导出|导入|同步|保存|分享|连接|管理|切换|显示|隐藏|重置|刷新)[a-z]{2,}|[a-z]{2,}(失败|成功)")),
+    ("possessive_s_cjk", re.compile(r"[A-Za-z][’']s\s+[\u4e00-\u9fff]|[\u4e00-\u9fff][’']s")),
 )
 
 
@@ -206,8 +212,9 @@ def validate_json_assets() -> None:
         errs = parse_icu_ast(val)
         if errs:
             icu_errors.append((k, errs))
+        cleaned_val = re.sub(r"https?://\S+", "0", re.sub(r"<[^>]*>", "", re.sub(r"\{[^}]*\}", "0", val)))
         for name, pat in REGRESSION_PATTERNS:
-            if pat.search(val):
+            if pat.search(cleaned_val):
                 regression_hits.append((name, k))
                 break
 
@@ -245,6 +252,23 @@ def validate_json_assets() -> None:
         print(f"     extra release keys:   {len(extra_keys)}")
     else:
         print("     en-US reference:      skipped (place a local copy at local/en-US.json for coverage checks)")
+
+
+def validate_manifest() -> None:
+    if not RELEASE_MANIFEST.exists():
+        fail("dist/manifest.json is missing; run scripts/build_manifest.py")
+    manifest_raw = RELEASE_MANIFEST.read_bytes()
+    if manifest_raw.startswith(b"\xef\xbb\xbf"):
+        fail("dist/manifest.json must not contain a UTF-8 BOM")
+    manifest = load_json(RELEASE_MANIFEST)
+    zh_raw = RELEASE_ZH.read_bytes()
+    zh_data = load_json(RELEASE_ZH)
+    actual_sha = hashlib.sha256(zh_raw).hexdigest().lower()
+    if manifest.get("sha256") != actual_sha:
+        fail(f"dist/manifest.json sha256 mismatch: {manifest.get('sha256')} != {actual_sha}")
+    if manifest.get("key_count") != len(zh_data):
+        fail(f"dist/manifest.json key_count mismatch: {manifest.get('key_count')} != {len(zh_data)}")
+    print(f"[OK] dist/manifest.json (sha256={actual_sha[:12]}..., keys={len(zh_data)})")
 
 
 def validate_readme_stats() -> None:
@@ -429,6 +453,7 @@ def main() -> None:
     args = parser.parse_args()
 
     validate_json_assets()
+    validate_manifest()
     validate_readme_stats()
     validate_no_obvious_secrets()
     validate_no_local_absolute_paths()

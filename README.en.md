@@ -11,7 +11,7 @@
 
 [![Release](https://img.shields.io/github/v/release/good9527/Claude-Desktop-Chinese?style=flat-square&color=d97706&labelColor=18181b&label=Release)](https://github.com/good9527/Claude-Desktop-Chinese/releases)
 [![CI Build](https://img.shields.io/github/actions/workflow/status/good9527/Claude-Desktop-Chinese/ci.yml?style=flat-square&labelColor=18181b&label=CI)](https://github.com/good9527/Claude-Desktop-Chinese/actions)
-[![Tests](https://img.shields.io/badge/Tests-23%2F23_Passed-16a34a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
+[![Tests](https://img.shields.io/badge/Tests-26%2F26_Passed-16a34a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![Coverage](https://img.shields.io/badge/Coverage-100%25_(22337_Keys)-d97706?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![Platform](https://img.shields.io/badge/Platform-Windows_%C2%B7_macOS_%C2%B7_Linux-27272a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![License](https://img.shields.io/badge/License-MIT-27272a?style=flat-square&labelColor=18181b)](LICENSE)
@@ -31,11 +31,11 @@
 <a id="whats-new"></a>
 ## `01` · What's New in v2.0
 
-- **4,933 Entries Re-translated & Audited**: Eliminated machine-translated fragments, recursive term bugs, ICU MessageFormat syntax errors, and React-Intl tag mismatches — reaching **22,337 keys** with **100.00% coverage** of the official desktop strings and **0 ICU AST errors**.
-- **PowerShell 5.1 & 7+ Case-Sensitive Zero-BOM Engine**: Replaced PS 7-only syntax and case-insensitive `ConvertFrom-Json` with an ordinal case-sensitive dictionary engine outputting clean UTF-8 without BOM.
-- **Smart On-Demand Elevation**: Win32 user-directory installs run silently with no UAC prompt; protected Microsoft Store (`WindowsApps`) installs trigger UAC once and forward all CLI flags cleanly.
-- **Cross-Platform Auto-Healing Parity**: Windows triple-layer persistence (10s lightweight metadata loop + single-instance mutex), macOS `LaunchAgents` (60s interval), and Linux `systemd --user` timer / `cron` fallback.
-- **Upstream Diff & `.asar` Diagnostics**: Added `scripts/diff_upstream.py` to extract new upstream strings incrementally and proactive `.asar` archive detection in installers and `-Doctor`.
+- **Two-Pass Full Dictionary Audit (22,337 Keys, 100% Coverage)**: Eliminated machine-translated fragments, recursive term bugs, ICU MessageFormat syntax errors, and React-Intl tag mismatches — with **0 ICU AST or punctuation errors**.
+- **SHA256 Manifest Smart Sync (`dist/manifest.json`)**: Online installers verify the lightweight manifest hash first, skipping redundant 1.5 MB downloads when cached strings are up to date and validating SHA256 before atomic replacement.
+- **PowerShell 5.1 & 7+ Case-Sensitive Zero-BOM Engine**: Ordinal case-sensitive dictionary engine outputting clean UTF-8 without BOM.
+- **Smart Elevation + `-Restart` / `-Log` Flags**: Silent Win32 installs, one-click UAC with flag forwarding for Windows Store MSIX, optional automatic app restart (`-Restart`), and built-in watcher log inspection (`-Log` / `--log`).
+- **26/26 Automated E2E Tests**: Full ICU AST validation, SHA256 manifest verification, Chinglish guards, and live Windows PowerShell 5.1 zero-BOM merge testing.
 
 ---
 
@@ -72,6 +72,8 @@ curl -fsSL https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/i
 | 100-point system health doctor | `-Doctor` (`-doc`, `-diag`) | `--doctor` (`--diag`) |
 | Status check / JSON schema output | `-Check -Json` (`-c -Json`) | `--check --json` (`-c --json`) |
 | Auto-heal daemon control | `-Daemon enable\|disable\|status` | `--daemon enable\|disable\|status` |
+| Install & restart Claude Desktop | `-Restart` | *(restart app manually)* |
+| Show recent watcher log | `-Log` | `--log` |
 | Offline mode (cached / local dict) | `-Offline` | `--offline` |
 | Custom install or `en-US.json` path | `-Path "<path>"` (`-p`) | `--path "<path>"` (`-p`) |
 | Quiet / non-interactive mode | `-Quiet` (`-q`, `-Silent`) | `--quiet` (`-q`, `--silent`) |

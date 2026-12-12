@@ -73,7 +73,7 @@
 
     <!-- Badge 3 -->
     <rect x="520" y="0" width="240" height="70" rx="14" fill="url(#cardGrad)" stroke="#44352b" stroke-width="1.5"/>
-    <text x="540" y="32" font-family="sans-serif" font-size="14" font-weight="700" fill="#fbbf24">23/23 全绿</text>
+    <text x="540" y="32" font-family="sans-serif" font-size="14" font-weight="700" fill="#fbbf24">26/26 全绿</text>
     <text x="540" y="52" font-family="sans-serif" font-size="13" fill="#d6d3d1">PS 5.1 / 7+ / macOS / Linux</text>
 
     <!-- Badge 4 -->

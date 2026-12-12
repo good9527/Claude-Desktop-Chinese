@@ -36,6 +36,7 @@ while [ $# -gt 0 ]; do
         --restore|-r|--uninstall|-u) ACTION="restore" ;;
         --check|-c) ACTION="check" ;;
         --doctor|--diag) ACTION="doctor" ;;
+        --log) ACTION="log" ;;
         --daemon)
             ACTION="daemon"
             if [ $# -gt 1 ] && [[ "${2:-}" != -* ]]; then
@@ -146,6 +147,42 @@ acquire_dictionary() {
     fi
 
     if [ "$OFFLINE" != "true" ]; then
+        local expected_sha=""
+        local tmp_manifest="$CACHE_DIR/manifest.tmp.$$"
+        local m_mirrors=(
+            "https://fastly.jsdelivr.net/gh/$REPO_OWNER/$REPO_NAME@main/dist/manifest.json"
+            "https://cdn.jsdelivr.net/gh/$REPO_OWNER/$REPO_NAME@main/dist/manifest.json"
+            "https://ghfast.top/https://raw.githubusercontent.com/$REPO_OWNER/$REPO_NAME/main/dist/manifest.json"
+            "https://raw.githubusercontent.com/$REPO_OWNER/$REPO_NAME/main/dist/manifest.json"
+        )
+        local murl
+        for murl in "${m_mirrors[@]}"; do
+            if curl -fsSL --connect-timeout 4 --max-time 12 "$murl" -o "$tmp_manifest" 2>/dev/null && [ -s "$tmp_manifest" ]; then
+                expected_sha="$(python3 - "$tmp_manifest" <<'PY' 2>/dev/null || true
+import json, sys
+print(json.load(open(sys.argv[1], "r", encoding="utf-8-sig")).get("sha256", "").lower())
+PY
+)"
+                rm -f "$tmp_manifest"
+                if [ -n "$expected_sha" ]; then
+                    break
+                fi
+            fi
+            rm -f "$tmp_manifest"
+        done
+
+        if [ -n "$expected_sha" ] && [ -f "$CACHED_DICT" ]; then
+            if python3 - "$CACHED_DICT" "$expected_sha" <<'PY'
+import hashlib, sys
+h = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest().lower()
+sys.exit(0 if h == sys.argv[2] else 1)
+PY
+            then
+                log_msg "Cached dictionary matches upstream SHA256; skipping download."
+                return 0
+            fi
+        fi
+
         log_msg "Downloading latest dictionary via multi-source CDN..."
         local mirrors=(
             "https://fastly.jsdelivr.net/gh/$REPO_OWNER/$REPO_NAME@main/dist/zh-CN.json"
@@ -157,10 +194,13 @@ acquire_dictionary() {
         local url
         for url in "${mirrors[@]}"; do
             if curl -fsSL --connect-timeout 6 --max-time 25 "$url" -o "$tmp_dl" 2>/dev/null && [ -s "$tmp_dl" ]; then
-                if python3 - "$tmp_dl" <<'PY'
-import json, sys
-with open(sys.argv[1], "r", encoding="utf-8-sig") as f:
-    d = json.load(f)
+                if python3 - "$tmp_dl" "$expected_sha" <<'PY'
+import hashlib, json, sys
+raw = open(sys.argv[1], "rb").read()
+expected = sys.argv[2]
+if expected and hashlib.sha256(raw).hexdigest().lower() != expected:
+    sys.exit(1)
+d = json.loads(raw.decode("utf-8-sig"))
 assert isinstance(d, dict) and len(d) >= 15000
 PY
                 then
@@ -381,6 +421,15 @@ TIMER
 require_python
 I18N_FILE="$(find_i18n_file)"
 
+if [ "$ACTION" = "log" ]; then
+    if [ -f "$CACHE_DIR/watcher.log" ]; then
+        tail -n 30 "$CACHE_DIR/watcher.log"
+    else
+        echo "No watcher log found at $CACHE_DIR/watcher.log"
+    fi
+    exit 0
+fi
+
 if [ "$ACTION" = "daemon" ]; then
     set_daemon_state "$DAEMON_ACTION"
     exit 0
@@ -413,7 +462,7 @@ if i18n_file and os.path.isfile(i18n_file):
 
 payload = {
     "project": "Claude-Desktop-Chinese",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "platform": platform_name,
     "claude_path": i18n_file or None,
     "status": status,

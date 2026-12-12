@@ -10,6 +10,8 @@
     [Parameter(Mandatory=$false)][Alias("q")][switch]$Quiet,
     [Parameter(Mandatory=$false)][switch]$Silent,
     [Parameter(Mandatory=$false)][switch]$Offline,
+    [Parameter(Mandatory=$false)][switch]$Restart,
+    [Parameter(Mandatory=$false)][switch]$Log,
     [Parameter(Mandatory=$false)][Alias("p")][string]$Path,
     [Parameter(Mandatory=$false)][switch]$Json
 )
@@ -176,6 +178,23 @@ function Get-CdnFile {
     return $false
 }
 
+function Get-FileSha256 {
+    param([Parameter(Mandatory=$true)][string]$FilePath)
+    if (-not (Test-Path -LiteralPath $FilePath)) { return $null }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $fs = [System.IO.File]::OpenRead($FilePath)
+        try {
+            $hash = $sha.ComputeHash($fs)
+            return ([BitConverter]::ToString($hash)).Replace("-", "").ToLowerInvariant()
+        } finally {
+            $fs.Close()
+        }
+    } finally {
+        $sha.Dispose()
+    }
+}
+
 function Build-ForwardedArgs {
     $parts = New-Object System.Collections.Generic.List[string]
     if ($Install)   { $parts.Add("-Install") }
@@ -188,6 +207,7 @@ function Build-ForwardedArgs {
     if ($Daemon)    { $parts.Add("-Daemon `"$Daemon`"") }
     if ($Quiet)     { $parts.Add("-Quiet") }
     if ($Offline)   { $parts.Add("-Offline") }
+    if ($Restart)   { $parts.Add("-Restart") }
     if ($Json)      { $parts.Add("-Json") }
     if ($Path)      { $parts.Add("-Path `"$($Path.Replace('"', '\"'))`"") }
     return ($parts -join " ")
@@ -414,14 +434,37 @@ function Resolve-Dictionary {
     }
 
     if (-not $Offline) {
+        $expectedSha = $null
+        $tempManifest = Join-Path $cacheDir ("manifest-" + [Guid]::NewGuid().ToString("N") + ".json")
+        if (Get-CdnFile -RelPath "dist/manifest.json" -Dest $tempManifest) {
+            try {
+                $mText = [System.IO.File]::ReadAllText($tempManifest, [System.Text.Encoding]::UTF8)
+                $mObj = $mText | ConvertFrom-Json
+                if ($mObj -and $mObj.sha256) {
+                    $expectedSha = ([string]$mObj.sha256).ToLowerInvariant()
+                }
+            } catch {}
+            Remove-Item -LiteralPath $tempManifest -Force -ErrorAction SilentlyContinue
+        }
+
+        if ($expectedSha -and (Test-Path -LiteralPath $cachedDict)) {
+            $localSha = Get-FileSha256 -FilePath $cachedDict
+            if ($localSha -eq $expectedSha) {
+                Write-Msg "本地词库已是最新 (SHA256 校验一致)，跳过重复下载。" "Green"
+                return
+            }
+        }
+
         Write-Msg "正在通过多节点 CDN 拉取最新中文翻译字典..." "Green"
         $tempDict = Join-Path $cacheDir ("zh-CN-dl-" + [Guid]::NewGuid().ToString("N") + ".json")
         if (Get-CdnFile -RelPath "dist/zh-CN.json" -Dest $tempDict) {
             try {
+                $dlSha = Get-FileSha256 -FilePath $tempDict
+                $shaOk = (-not $expectedSha) -or ($dlSha -eq $expectedSha)
                 $parsed = Read-JsonDictionary -FilePath $tempDict
-                if ($parsed.Count -ge 15000) {
+                if ($shaOk -and ($parsed.Count -ge 15000)) {
                     Move-Item -LiteralPath $tempDict -Destination $cachedDict -Force
-                    Write-Msg "已更新最新词库 ($($parsed.Count) 条词条)。" "Green"
+                    Write-Msg "已更新最新词库 ($($parsed.Count) 条词条，SHA256 校验通过)。" "Green"
                     return
                 }
             } catch {}
@@ -524,6 +567,50 @@ function Invoke-InstallPatch {
     Write-Msg "  [*] 已汉化 $translated / $total 个语言词条，已开启三重自愈守护！" "Yellow"
     Write-Msg "  [*] 重启 Claude Desktop (或按 Ctrl + R 刷新) 即可查看完整中文界面。" "Green"
     Write-Msg "==========================================================" "Cyan"
+
+    if ($Restart) {
+        Invoke-RestartClaude
+    }
+}
+
+function Invoke-RestartClaude {
+    Write-Msg "正在重启 Claude Desktop..." "Cyan"
+    Get-Process -Name "Claude" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 700
+    $appx = Get-AppxPackage -Name "*Claude*" -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1
+    if ($appx -and $appx.InstallLocation) {
+        $exe = Join-Path $appx.InstallLocation "app\Claude.exe"
+        if (Test-Path -LiteralPath $exe) {
+            Start-Process -FilePath $exe -ErrorAction SilentlyContinue
+            Write-Msg "[+] 已重新启动 Claude Desktop。" "Green"
+            return
+        }
+        if ($appx.PackageFamilyName) {
+            Start-Process "explorer.exe" -ArgumentList "shell:AppsFolder\$($appx.PackageFamilyName)!Claude" -ErrorAction SilentlyContinue
+            return
+        }
+    }
+    foreach ($dir in @("$env:LOCALAPPDATA\AnthropicClaude", "$env:LOCALAPPDATA\Programs\Claude", "$env:ProgramFiles\Claude")) {
+        if (Test-Path -LiteralPath $dir) {
+            $exe = Get-ChildItem -LiteralPath $dir -Filter "Claude.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($exe) {
+                Start-Process -FilePath $exe.FullName -ErrorAction SilentlyContinue
+                Write-Msg "[+] 已重新启动 Claude Desktop。" "Green"
+                return
+            }
+        }
+    }
+    Write-Msg "[!] 未找到可执行入口，请手动打开 Claude Desktop。" "Yellow"
+}
+
+function Show-WatcherLog {
+    $logPath = Join-Path $cacheDir "watcher.log"
+    if (-not (Test-Path -LiteralPath $logPath)) {
+        Write-Host "暂无守护进程日志 ($logPath)。" -ForegroundColor Yellow
+        return
+    }
+    Write-Host "=== 最近 30 条自愈守护日志 ($logPath) ===" -ForegroundColor Cyan
+    Get-Content -LiteralPath $logPath -Tail 30 -Encoding UTF8
 }
 
 function Invoke-RestoreBackup {
@@ -590,7 +677,7 @@ function Invoke-CheckDiagnostics {
     if ($Json) {
         $data = [ordered]@{
             project = "Claude-Desktop-Chinese"
-            version = "2.0.0"
+            version = "2.1.0"
             platform = "windows"
             claude_path = $i18nFile
             status = $statusLabel
@@ -713,6 +800,7 @@ function Invoke-ClaudeDoctorDiagnostics {
 }
 
 # Parameter Dispatcher
+if ($Log) { Show-WatcherLog; exit 0 }
 if ($Doctor) {
     $res = Invoke-ClaudeDoctorDiagnostics
     exit $res

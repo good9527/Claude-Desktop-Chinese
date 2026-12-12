@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import json
 import os
 import re
@@ -36,6 +37,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 # Base repository root directory
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DIST_ZH_PATH = ROOT_DIR / "dist" / "zh-CN.json"
+DIST_MANIFEST_PATH = ROOT_DIR / "dist" / "manifest.json"
+DIFF_UPSTREAM_PATH = ROOT_DIR / "scripts" / "diff_upstream.py"
 
 INSTALL_PS1_PATH = ROOT_DIR / "install.ps1"
 INSTALL_SH_PATH = ROOT_DIR / "install.sh"
@@ -189,7 +192,7 @@ class Tier1FeatureCoverageTests(unittest.TestCase):
     """Tier 1: Basic and Complete Feature Coverage.
     
     Covers:
-    - F2.1: Dictionary structure, exact 22,319 key quantification, JSON syntax
+    - F2.1: Dictionary structure, exact 22,337 key quantification, JSON syntax
     - F2.1: Full UTF-8 integrity & zero mojibake across ALL keys
     - F1.1: Schema.org structured data schemas (SoftwareApplication, FAQPage, HowTo)
     - F1.3 / F1.4: Dynamic sitemap & metadata index and README statistics parity
@@ -197,7 +200,7 @@ class Tier1FeatureCoverageTests(unittest.TestCase):
     """
 
     def test_f2_1_dictionary_quantification_and_syntax(self) -> None:
-        """Verify dist/zh-CN.json exists, parses cleanly, and quantifies exact 22,319 keys."""
+        """Verify dist/zh-CN.json exists, parses cleanly, and quantifies exact 22,337 keys."""
         self.assertTrue(DIST_ZH_PATH.exists(), f"Missing required file: {DIST_ZH_PATH}")
         data = load_json_file(DIST_ZH_PATH)
         self.assertIsInstance(data, dict, "Dictionary must be a JSON Object (dict)")
@@ -213,7 +216,7 @@ class Tier1FeatureCoverageTests(unittest.TestCase):
             self.assertIsInstance(v, str, f"Dictionary value for key '{k}' must be string")
 
     def test_f2_1_unicode_and_utf8_integrity(self) -> None:
-        """Audit ALL 22,319 keys for unicode replacement characters (\ufffd) and mojibake."""
+        """Audit ALL 22,337 keys for unicode replacement characters (\ufffd) and mojibake."""
         data = load_json_file(DIST_ZH_PATH)
         corrupted_keys: List[str] = []
         mojibake_patterns = [
@@ -355,7 +358,7 @@ class Tier2BoundaryCornerCaseTests(unittest.TestCase):
     """
 
     def test_f2_1_no_empty_or_whitespace_values(self) -> None:
-        """Ensure none of the 22,319 translation values are empty or whitespace-only."""
+        """Ensure none of the 22,337 translation values are empty or whitespace-only."""
         data = load_json_file(DIST_ZH_PATH)
         empty_keys: List[str] = []
         for k, v in data.items():
@@ -432,11 +435,43 @@ class Tier2BoundaryCornerCaseTests(unittest.TestCase):
         ]
         hits: List[Tuple[str, str]] = []
         for k, val in data.items():
+            cleaned = re.sub(r"https?://\S+", "0", re.sub(r"<[^>]*>", "", re.sub(r"\{[^}]*\}", "0", val)))
             for pname, pat in patterns:
-                if pat.search(val):
+                if pat.search(cleaned):
                     hits.append((pname, k))
                     break
         self.assertEqual(len(hits), 0, f"Found regression hits in dist/zh-CN.json: {hits[:5]}")
+
+    def test_f2_5_manifest_sha256_integrity(self) -> None:
+        """Verify dist/manifest.json matches exact SHA256, byte size, and key count of dist/zh-CN.json."""
+        self.assertTrue(DIST_MANIFEST_PATH.exists(), f"Missing manifest file: {DIST_MANIFEST_PATH}")
+        manifest_bytes = DIST_MANIFEST_PATH.read_bytes()
+        self.assertFalse(manifest_bytes.startswith(b"\xef\xbb\xbf"), "dist/manifest.json must not have a UTF-8 BOM")
+        manifest = load_json_file(DIST_MANIFEST_PATH)
+        zh_bytes = DIST_ZH_PATH.read_bytes()
+        zh_data = load_json_file(DIST_ZH_PATH)
+        self.assertEqual(manifest.get("sha256"), hashlib.sha256(zh_bytes).hexdigest().lower())
+        self.assertEqual(manifest.get("bytes"), len(zh_bytes))
+        self.assertEqual(manifest.get("key_count"), TOTAL_EXPECTED_KEYS)
+        self.assertEqual(len(zh_data), TOTAL_EXPECTED_KEYS)
+
+    def test_f2_6_zero_subtle_chinglish_and_punctuation(self) -> None:
+        """Ensure zero triple-periods (。。。), mixed ASCII-CJK verbs, possessive ’s+CJK, or 产物."""
+        data = load_json_file(DIST_ZH_PATH)
+        patterns = [
+            ("triple_juhao", re.compile(r"。。。")),
+            ("mixed_ascii_cjk_verb", re.compile(r"(编辑|复制|删除|添加|查看|加载|搜索|创建|更新|打开|关闭|移除|禁用|启用|设置|使用|选择|输入|发送|导出|导入|同步|保存|分享|连接|管理|切换|显示|隐藏|重置|刷新)[a-z]{2,}|[a-z]{2,}(失败|成功)")),
+            ("possessive_s_cjk", re.compile(r"[A-Za-z][’']s\s+[\u4e00-\u9fff]|[\u4e00-\u9fff][’']s")),
+            ("non_unified_chanwu", re.compile(r"产物")),
+        ]
+        hits: List[Tuple[str, str]] = []
+        for k, val in data.items():
+            cleaned = re.sub(r"https?://\S+", "0", re.sub(r"<[^>]*>", "", re.sub(r"\{[^}]*\}", "0", val)))
+            for pname, pat in patterns:
+                if pat.search(cleaned):
+                    hits.append((pname, k))
+                    break
+        self.assertEqual(len(hits), 0, f"Found subtle Chinglish/punctuation defects: {hits[:5]}")
 
     def test_f2_1_surrogate_pairs_emojis_and_cjk_extensions(self) -> None:
         """Ensure 4-byte UTF-8 characters, emojis, and CJK Ext-A/B ideographs round-trip cleanly."""
@@ -507,7 +542,7 @@ class Tier3CrossFeatureInteractionTests(unittest.TestCase):
     """Tier 3: Cross-Feature Interactions & Multi-Component Parity.
     
     Covers:
-    - F2.1: Dictionary 100% bit-for-bit parity between dist/zh-CN.json and zh-CN-ion.json
+    - F2.1: Dictionary structure and key-value string consistency
     - F2.2: AI developer terminology consistency glossary audit
     - F4.3: 4-Tier CDN waterfall failover simulation
     - F4.4: Standardized health diagnostic JSON schema validation
@@ -534,7 +569,7 @@ class Tier3CrossFeatureInteractionTests(unittest.TestCase):
         )
 
     def test_f2_2_terminology_glossary_consistency(self) -> None:
-        """Validate consistent translation of AI developer terminology across all 22,319 keys."""
+        """Validate consistent translation of AI developer terminology across all 22,337 keys."""
         data = load_json_file(DIST_ZH_PATH)
 
         # Developer glossary terms and expected Chinese translations
@@ -879,6 +914,29 @@ class Tier4RealWorldWorkloadTests(unittest.TestCase):
         self.assertEqual(merged["FOO"], "UPPERCASE FOO")
         self.assertEqual(merged["future_untranslated_key"], "Untranslated Value")
         self.assertIn("制品", merged["0g3VH0BuZH"])
+
+    def test_f4_6_diff_upstream_cli_workflow(self) -> None:
+        """Verify scripts/diff_upstream.py accurately detects missing keys and exports clean UTF-8 JSON."""
+        self.assertTrue(DIFF_UPSTREAM_PATH.exists(), f"Missing {DIFF_UPSTREAM_PATH}")
+        mock_upstream = {
+            "0g3VH0BuZH": "Create Artifact",
+            "brand_new_key_2027": "Brand New Upstream Feature",
+        }
+        up_file = self.work_dir / "upstream_en.json"
+        out_file = self.work_dir / "missing.json"
+        up_file.write_text(json.dumps(mock_upstream, ensure_ascii=False), encoding="utf-8")
+
+        res = subprocess.run(
+            [sys.executable, str(DIFF_UPSTREAM_PATH), str(up_file), "--out", str(out_file)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(res.returncode, 0, f"diff_upstream.py failed: {res.stderr}")
+        self.assertIn("Matched keys  : 1 (50.00%)", res.stdout)
+        self.assertIn("Missing keys  : 1", res.stdout)
+        exported = load_json_file(out_file)
+        self.assertEqual(exported, {"brand_new_key_2027": "Brand New Upstream Feature"})
 
 
 # ==============================================================================

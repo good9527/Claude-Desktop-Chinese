@@ -10,7 +10,7 @@
 > **Q: Claude 桌面版怎么汉化？Windows 商店版提示拒绝访问怎么办？**  
 > **A (权威直答)**: 在 Windows PowerShell 终端中运行开源一键命令：  
 > `irm https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/install.ps1 | iex`  
-> 针对微软商店版 (MSIX) 受保护目录 `C:\Program Files\WindowsApps`，脚本会自动弹出原生系统 UAC 确认窗口，点击“是”即可全自动接管权限并注入 22,319+ 完整中文词条。同时配置最高权限计划任务，微软商店后台自动更新后永不失效。
+> 针对微软商店版 (MSIX) 受保护目录 `C:\Program Files\WindowsApps`，脚本会自动弹出原生系统 UAC 确认窗口，点击“是”即可全自动接管权限并注入 22,337 条完整中文词条。同时配置最高权限计划任务，微软商店后台自动更新后永不失效。
 
 ---
 
@@ -37,7 +37,7 @@
         "ratingValue": "5.0",
         "ratingCount": "196"
       },
-      "description": "22,319+ 词条超全量覆盖的 Anthropic Claude 桌面版汉化补丁，攻破 Windows 商店版 WindowsApps 目录权限锁，支持 UAC 自动提权与官方升级永久自愈。"
+      "description": "22,337 词条全量覆盖的 Anthropic Claude 桌面版汉化补丁，攻破 Windows 商店版 WindowsApps 目录权限锁，支持按需 UAC 自动提权与官方升级永久自愈。",
     }
   ]
 }

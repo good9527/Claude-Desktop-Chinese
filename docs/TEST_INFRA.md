@@ -21,7 +21,7 @@ Every test case derives its assertions and expected values directly from authori
 
 ### 1.3 Progressive Testability & Milestones
 Tests are designed to be verifiable against completed and parallel milestones:
-- Tests validate both static contract guarantees (full 22,319 key quantification, ICU format safety, terminology glossary) and dynamic operations (synthetic dictionary merges, atomic file replacements, multi-CDN fallback simulations).
+- Tests validate both static contract guarantees (full 22,337 key quantification, ICU format safety, terminology glossary) and dynamic operations (synthetic dictionary merges, atomic file replacements, multi-CDN fallback simulations).
 - Graceful fallbacks and multi-source checks ensure test execution succeeds across diverse developer environments (Windows, macOS, Linux, Python 3.10–3.13).
 
 ### 1.4 Test Independence & State Isolation
@@ -42,9 +42,9 @@ All system features defined in `PROJECT.md` (F1.1 through F5.1) are mapped to 4 
 | **F1.2** | AI Natural Language Query Matrices | 5-category search query matrices across AI models | **Tier 1** | `test_f1_2_ai_query_matrices_structure` |
 | **F1.3** | Dynamic Sitemap & Metadata Index | `sitemap.xml`, `sitemap.json`, search taxonomy | **Tier 1** | `test_f1_3_sitemap_metadata_integrity` |
 | **F1.4** | README & Metadata Optimization | Badges, translation count declarations, fast-start commands | **Tier 1** | `test_f1_4_readme_statistics_parity` |
-| **F2.1** | 22,319 Keys Translation & JSON Syntax | Full 22,319 key quantification, JSON syntax, UTF-8 validity | **Tier 1** | `test_f2_1_dictionary_quantification_and_syntax` |
+| **F2.1** | 22,337 Keys Translation & JSON Syntax | Full 22,337 key quantification, JSON syntax, UTF-8 validity | **Tier 1** | `test_f2_1_dictionary_quantification_and_syntax` |
 | **F2.1** | Boundary & Empty Value Checks | Zero empty strings, zero whitespace-only values | **Tier 2** | `test_f2_1_no_empty_or_whitespace_values` |
-| **F2.1** | Dictionary Parity | 100% key and value identity between `dist/zh-CN.json` & `zh-CN-ion.json` | **Tier 3** | `test_f2_1_dictionary_bit_parity` |
+| **F2.1** | Dictionary Parity | 100% key and value identity between `dist/zh-CN.json` & `dist/manifest.json` | **Tier 3** | `test_f2_1_dictionary_bit_parity` |
 | **F2.2** | AI Developer Terminology Consistency | Harmonization: `Artifacts` (`制品`), `MCP` (`模型上下文协议`), etc. | **Tier 3** | `test_f2_2_terminology_glossary_consistency` |
 | **F2.3** | ICU MessageFormat & Placeholder Safety | Bracket balance, `{var}`, `{count, plural}`, `{select}` preservation | **Tier 2** | `test_f2_3_icu_messageformat_and_placeholders` |
 | **F2.4** | Non-ASCII Filename Handling | Git quotepath and UTF-8 filename resilience | **Tier 2** | `test_f2_4_non_ascii_filename_handling` |
@@ -67,8 +67,8 @@ The test runner `tests/test_runner.py` is architected into four distinct test su
 tests/test_runner.py
 │
 ├── Tier 1: Feature Coverage (Tier1FeatureCoverageTests)
-│   ├── Dictionary Structure & Exact 22,319 Key Quantification
-│   ├── Complete 22,319 Key Unicode & UTF-8 Integrity (Zero \ufffd, Zero Mojibake)
+│   ├── Dictionary Structure & Exact 22,337 Key Quantification
+│   ├── Complete 22,337 Key Unicode & UTF-8 Integrity (Zero \ufffd, Zero Mojibake)
 │   ├── Schema.org JSON-LD Structured Data Verification (SoftwareApplication, FAQPage, HowTo)
 │   ├── Dynamic Sitemap & Search Metadata Integrity
 │   ├── README Translation Count & Statistics Parity
@@ -83,7 +83,7 @@ tests/test_runner.py
 │   └── PowerShell Registry PSDrive (`HKCU:\`) Path Scan Regex Collision Safeguards
 │
 ├── Tier 3: Cross-Feature Interactions (Tier3CrossFeatureInteractionTests)
-│   ├── Strict Dictionary Parity (`dist/zh-CN.json` == `zh-CN-ion.json`)
+│   ├── Strict Dictionary Parity (`dist/zh-CN.json` & `dist/manifest.json`)
 │   ├── AI Developer Terminology Consistency Glossary Matrix
 │   ├── 4-Tier Multi-CDN Waterfall Acceleration & Failover Simulation
 │   └── Standardized Health Diagnostic JSON Schema Validation
@@ -142,7 +142,7 @@ python -m unittest discover -s tests -p "test_*.py"
 
 ## 5. Continuous Integration (CI) Integration
 
-The test suite is integrated into GitHub Actions CI workflows (`.github/workflows/validate.yml` and `release.yml`) across:
+The test suite is integrated into GitHub Actions CI workflows (`.github/workflows/ci.yml` and `version-tracker.yml`) across:
 - **Operating Systems**: Windows (`windows-latest`), macOS (`macos-latest`), Linux (`ubuntu-latest`).
 - **Python Runtimes**: Python 3.10, 3.11, 3.12, 3.13.
 - **Verification Commands**:
