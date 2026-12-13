@@ -11,7 +11,7 @@
 
 [![Release](https://img.shields.io/github/v/release/good9527/Claude-Desktop-Chinese?style=flat-square&color=d97706&labelColor=18181b&label=Release)](https://github.com/good9527/Claude-Desktop-Chinese/releases)
 [![CI Build](https://img.shields.io/github/actions/workflow/status/good9527/Claude-Desktop-Chinese/ci.yml?style=flat-square&labelColor=18181b&label=CI)](https://github.com/good9527/Claude-Desktop-Chinese/actions)
-[![Tests](https://img.shields.io/badge/Tests-26%2F26_Passed-16a34a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
+[![Tests](https://img.shields.io/badge/Tests-30%2F30_Passed-16a34a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![Coverage](https://img.shields.io/badge/Coverage-100%25_(22337_Keys)-d97706?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![Platform](https://img.shields.io/badge/Platform-Windows_%C2%B7_macOS_%C2%B7_Linux-27272a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![License](https://img.shields.io/badge/License-MIT-27272a?style=flat-square&labelColor=18181b)](LICENSE)
@@ -30,9 +30,10 @@
 
 <a id="whats-new"></a>
 <details open>
-<summary><h2>`01` · v2.0 重大升级亮点 (Deep Quality & Engine Overhaul)</h2></summary>
+<summary><h2>`01` · v2.2 重大升级亮点 (5.x ASAR 原位引擎 & 质量重修)</h2></summary>
 
-- **4,933 + 2,136 轮全量词条精译重修**：彻底清除全部半英半中机翻、258 处 `协同 (协同 (Cowork))` 嵌套错乱、9 处损坏 ICU 语法及 3 处 React-Intl 标签错位，词库扩展至 **22,337 条**，官方桌面词条覆盖率达 **100.00%**，全量 ICU AST 与标点校验 **0 错误**。
+- **原生兼容 Claude Desktop 5.x `ion-dist.asar` 新格式**：内置零依赖 C# ASAR Pickle 引擎（Windows）与纯 Python ASAR 引擎（macOS/Linux），支持 `AnthropicPBC.Claude` 微软商店新版等长空格填充原位热注入（~30ms）与溢出重打包双模式，同时 100% 向下兼容 2.x–4.x 明文目录版。
+- **4,933 + 2,136 轮全量词条精译重修**：彻底清除全部半英半中机翻、258 处 `协同 (协同 (Cowork))` 嵌套错乱、9 处损坏 ICU 语法及 3 处 React-Intl 标签错位，词库扩展至 **22,337 条**，全量 ICU AST 与标点校验 **0 错误**（并支持 `diff_upstream.py` 直读 `.asar` 提取新版词条）。
 - **SHA256 词库清单增量同步 (`dist/manifest.json`)**：在线安装先核验轻量清单哈希，本地已是最新时自动跳过重复下载，下载后二次验签再原子落盘。
 - **Windows PowerShell 5.1 / 7+ 双引擎零 BOM 合并**：重构 JSON 读写内核，彻底修复原生 Windows 10/11 PowerShell 5.1 下因大小写键碰撞与三元运算符导致的崩溃，严格输出**无 BOM UTF-8**。
 - **智能按需提权与 `-Restart` / `-Log` 实用参数**：Win32 客户端零弹窗静默安装；支持安装后自动重启客户端（`-Restart`）与直接查看守护日志（`-Log` / `--log`）。
@@ -100,6 +101,7 @@ Windows (`install.ps1` / `uninstall.ps1`) 与 macOS/Linux (`install.sh`) 均支�
 | **状态检查 / JSON 输出** | `-Check -Json` (`-c -Json`) | `--check --json` (`-c --json`) |
 | **守护进程管理** | `-Daemon enable\|disable\|status` | `--daemon enable\|disable\|status` |
 | **安装并立即重启 Claude** | `-Restart` | *（手动重启或 `Cmd+R`）* |
+| **仅打补丁不装后台守护** | `-NoDaemon` | — |
 | **查看最近守护日志** | `-Log` | `--log` |
 | **纯离线安装 (不联网)** | `-Offline` | `--offline` |
 | **指定客户端 / 语言文件路径** | `-Path "<路径>"` (`-p`) | `--path "<路径>"` (`-p`) |
@@ -118,8 +120,7 @@ Windows (`install.ps1` / `uninstall.ps1`) 与 macOS/Linux (`install.sh`) 均支�
 | **macOS (Apple Silicon / Intel)** | ✓ `install.sh` | ✓ 标准权限 / `sudo` | ✓ `~/Library/LaunchAgents` (60s 定时自愈) |
 | **Linux (桌面版标准路径)** | ✓ `install.sh` | ✓ 标准权限 / `sudo` | ✓ `systemd --user` timer / `cron` 降级 |
 
-> [!NOTE]
-> **架构兼容性边界说明**：本补丁通过安全合并客户端资源目录下的明文 `ion-dist/i18n/en-US.json` 实现零侵入汉化，天然支持 Windows PowerShell **5.1** 与 **7+**。若未来某次官方客户端更新将语言文件封装进 `.asar` 归档，`-Doctor` 与安装脚本将主动探测并提示归档路径；欢迎通过 [GitHub Issues](https://github.com/good9527/Claude-Desktop-Chinese/issues) 反馈版本号，我们将第一时间跟进适配。
+> **全格式兼容架构**：本补丁优先匹配明文 `ion-dist/i18n/en-US.json`（2.x–4.x），当客户端升级为 `.asar` 打包布局（如 Microsoft Store `5.x` `AnthropicPBC.Claude` 中的 `ion-dist.asar`）时自动无缝切换为原位等长 / 重打包双模式注入；亦可使用 `python scripts/diff_upstream.py "<路径>\ion-dist.asar" --out missing.json` 直接提取上游新增词条。
 
 ---
 

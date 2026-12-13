@@ -26,6 +26,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -170,6 +171,62 @@ def load_json_file(path: Path) -> Dict[str, Any]:
 def extract_icu_placeholders(text: str) -> List[str]:
     """Extract ICU and standard variable placeholders from translation string."""
     return re.findall(r"\{[^\{\}]+\}", text)
+
+
+def pack_mock_asar(files_map: Dict[str, bytes], out_path: Path, with_integrity: bool = True) -> None:
+    """Create a valid Electron ASAR archive using Chromium Pickle framing."""
+    root: Dict[str, Any] = {"files": {}}
+    payload_parts: List[bytes] = []
+    offset = 0
+
+    for rel_path, content in files_map.items():
+        parts = [p for p in rel_path.replace("\\", "/").strip("/").split("/") if p]
+        curr = root
+        for seg in parts[:-1]:
+            curr = curr.setdefault("files", {}).setdefault(seg, {"files": {}})
+        node: Dict[str, Any] = {
+            "size": len(content),
+            "offset": str(offset),
+        }
+        if with_integrity:
+            node["integrity"] = {
+                "algorithm": "SHA256",
+                "hash": hashlib.sha256(content).hexdigest(),
+                "blockSize": 4194304,
+                "blocks": [hashlib.sha256(content).hexdigest()],
+            }
+        curr.setdefault("files", {})[parts[-1]] = node
+        payload_parts.append(content)
+        offset += len(content)
+
+    hdr_bytes = json.dumps(root, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    pad = (-len(hdr_bytes)) % 4
+    aligned_len = len(hdr_bytes) + pad
+    hdr_size = aligned_len + 4
+    buf_size = hdr_size + 4
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("wb") as fh:
+        fh.write(struct.pack("<4I", 4, buf_size, hdr_size, len(hdr_bytes)))
+        fh.write(hdr_bytes)
+        if pad:
+            fh.write(b"\x00" * pad)
+        for chunk in payload_parts:
+            fh.write(chunk)
+
+
+def read_mock_asar_entry(asar_path: Path, entry_path: str) -> Tuple[dict, dict, bytes, bytes]:
+    """Return (root_header, entry_node, entry_bytes, raw_header_bytes) from an ASAR file."""
+    raw = asar_path.read_bytes()
+    _flag, buf_size, _hdr_size, str_len = struct.unpack("<4I", raw[:16])
+    data_start = 8 + buf_size
+    root = json.loads(raw[16 : 16 + str_len].decode("utf-8"))
+    curr = root
+    for seg in [p for p in entry_path.strip("/").split("/") if p]:
+        curr = curr["files"][seg]
+    off = int(curr.get("offset", 0))
+    sz = int(curr["size"])
+    return root, curr, raw[data_start + off : data_start + off + sz], raw[:data_start]
 
 
 def simulate_cdn_fetch(
@@ -937,6 +994,153 @@ class Tier4RealWorldWorkloadTests(unittest.TestCase):
         self.assertIn("Missing keys  : 1", res.stdout)
         exported = load_json_file(out_file)
         self.assertEqual(exported, {"brand_new_key_2027": "Brand New Upstream Feature"})
+
+    def test_f4_7_asar_inplace_patch_and_zero_bom(self) -> None:
+        """On Windows PS 5.1, verify watcher.ps1 patches ion-dist.asar in-place with space padding and zero BOM."""
+        if os.name != "nt":
+            self.skipTest("Windows PowerShell 5.1 ASAR test runs only on Windows")
+        ps5 = shutil.which("powershell")
+        if not ps5:
+            self.skipTest("powershell.exe not found in PATH")
+
+        mock_en = {
+            "foo": "lowercase foo",
+            "FOO": "UPPERCASE FOO",
+            "0g3VH0BuZH": "Create Artifact",
+            "future_5x_key": "Untranslated 5x Value",
+        }
+        # Pretty-print with indentation so patched compact JSON fits inside original byte slot
+        en_bytes = json.dumps(mock_en, indent=4, ensure_ascii=False).encode("utf-8")
+        logo_bytes = b"\x89PNG\r\n\x1a\nFAKEBIN123456"
+        asar_path = self.work_dir / "ion-dist.asar"
+        pack_mock_asar({"i18n/en-US.json": en_bytes, "assets/logo.bin": logo_bytes}, asar_path)
+
+        orig_size = asar_path.stat().st_size
+        orig_header = read_mock_asar_entry(asar_path, "i18n/en-US.json")[3]
+
+        env = dict(os.environ, LOCALAPPDATA=str(self.work_dir))
+        res = subprocess.run(
+            [
+                ps5, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                "-File", str(WATCHER_PS1_PATH), "-RunOnce", "-Path", str(asar_path), "-Quiet",
+            ],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(res.returncode, 0, f"watcher.ps1 ASAR in-place failed: {res.stderr}")
+        self.assertEqual(asar_path.stat().st_size, orig_size, "In-place ASAR patch must preserve file size")
+
+        _, _, patched_bytes, new_header = read_mock_asar_entry(asar_path, "i18n/en-US.json")
+        self.assertEqual(new_header, orig_header, "In-place ASAR patch must not mutate Pickle header bytes")
+        self.assertFalse(patched_bytes.startswith(b"\xef\xbb\xbf"), "ASAR entry must not start with UTF-8 BOM")
+        self.assertEqual(read_mock_asar_entry(asar_path, "assets/logo.bin")[2], logo_bytes)
+
+        merged = json.loads(patched_bytes.decode("utf-8"))
+        self.assertEqual(merged["foo"], "lowercase foo")
+        self.assertEqual(merged["FOO"], "UPPERCASE FOO")
+        self.assertEqual(merged["future_5x_key"], "Untranslated 5x Value")
+        self.assertIn("制品", merged["0g3VH0BuZH"])
+
+    def test_f4_8_asar_overflow_repack_fallback(self) -> None:
+        """On Windows PS 5.1, verify overflowing JSON triggers clean ASAR repack with updated header & integrity."""
+        if os.name != "nt":
+            self.skipTest("Windows PowerShell 5.1 ASAR repack test runs only on Windows")
+        ps5 = shutil.which("powershell")
+        if not ps5:
+            self.skipTest("powershell.exe not found in PATH")
+
+        # Ultra-compact original so Chinese translation strictly exceeds 18 bytes
+        en_bytes = b'{"0g3VH0BuZH":"A"}'
+        logo_bytes = b"BINARY_PAYLOAD_OK_9876"
+        asar_path = self.work_dir / "overflow-ion-dist.asar"
+        pack_mock_asar({"i18n/en-US.json": en_bytes, "assets/logo.bin": logo_bytes}, asar_path, with_integrity=True)
+
+        env = dict(os.environ, LOCALAPPDATA=str(self.work_dir))
+        res = subprocess.run(
+            [
+                ps5, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                "-File", str(WATCHER_PS1_PATH), "-RunOnce", "-Path", str(asar_path), "-Quiet",
+            ],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(res.returncode, 0, f"watcher.ps1 ASAR repack failed: {res.stderr}")
+
+        _, node, repacked_bytes, _ = read_mock_asar_entry(asar_path, "i18n/en-US.json")
+        self.assertGreater(len(repacked_bytes), len(en_bytes))
+        self.assertEqual(node["size"], len(repacked_bytes))
+        self.assertEqual(node["integrity"]["hash"], hashlib.sha256(repacked_bytes).hexdigest())
+        self.assertEqual(read_mock_asar_entry(asar_path, "assets/logo.bin")[2], logo_bytes)
+        merged = json.loads(repacked_bytes.decode("utf-8"))
+        self.assertIn("制品", merged["0g3VH0BuZH"])
+
+    def test_f4_9_asar_check_install_and_restore_roundtrip(self) -> None:
+        """Verify install.ps1 -Check, -Install -NoDaemon, and -Restore end-to-end against a 5.x ASAR layout."""
+        if os.name != "nt":
+            self.skipTest("Windows PowerShell 5.1 installer roundtrip runs only on Windows")
+        ps5 = shutil.which("powershell")
+        if not ps5:
+            self.skipTest("powershell.exe not found in PATH")
+
+        mock_app = self.work_dir / "mock_app"
+        asar_path = mock_app / "app" / "resources" / "ion-dist.asar"
+        original_en = {"0g3VH0BuZH": "Create Artifact", "future_key": "Untranslated"}
+        en_bytes = json.dumps(original_en, indent=4, ensure_ascii=False).encode("utf-8")
+        pack_mock_asar({"i18n/en-US.json": en_bytes}, asar_path)
+
+        cache_dir = self.work_dir / "Claude-Chinese-Patch"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(DIST_ZH_PATH, cache_dir / "zh-CN.json")
+        env = dict(os.environ, LOCALAPPDATA=str(self.work_dir))
+
+        chk1 = subprocess.run(
+            [ps5, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1_PATH), "-Check", "-Path", str(mock_app), "-Json"],
+            env=env, capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(chk1.returncode, 0, chk1.stderr)
+        diag1 = json.loads(chk1.stdout)
+        self.assertEqual(diag1["target_mode"], "asar")
+        self.assertEqual(diag1["version"], "2.2.0")
+        self.assertEqual(diag1["status"], "unpatched")
+
+        inst = subprocess.run(
+            [ps5, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1_PATH), "-Install", "-Path", str(mock_app), "-Offline", "-NoDaemon", "-Quiet"],
+            env=env, capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(inst.returncode, 0, inst.stderr)
+        self.assertTrue((cache_dir / "en-US-original.json").is_file())
+
+        chk2 = subprocess.run(
+            [ps5, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1_PATH), "-Check", "-Path", str(mock_app), "-Json"],
+            env=env, capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(chk2.returncode, 0, chk2.stderr)
+        self.assertEqual(json.loads(chk2.stdout)["status"], "patched")
+
+        rst = subprocess.run(
+            [ps5, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1_PATH), "-Restore", "-Path", str(mock_app), "-Quiet"],
+            env=env, capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(rst.returncode, 0, rst.stderr)
+        restored = json.loads(read_mock_asar_entry(asar_path, "i18n/en-US.json")[2].decode("utf-8"))
+        self.assertEqual(restored, original_en)
+
+    def test_f4_10_diff_upstream_asar_extraction(self) -> None:
+        """Verify scripts/diff_upstream.py extracts i18n/en-US.json directly from ion-dist.asar."""
+        mock_upstream = {"0g3VH0BuZH": "Create Artifact", "brand_new_key_5x": "Brand New 5.x Feature"}
+        asar_file = self.work_dir / "ion-dist.asar"
+        pack_mock_asar({"i18n/en-US.json": json.dumps(mock_upstream).encode("utf-8")}, asar_file)
+
+        out_file = self.work_dir / "missing_5x.json"
+        dump_file = self.work_dir / "dumped_en.json"
+        res = subprocess.run(
+            [sys.executable, str(DIFF_UPSTREAM_PATH), str(asar_file), "--out", str(out_file), "--dump-en", str(dump_file)],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(res.returncode, 0, f"diff_upstream.py ASAR mode failed: {res.stderr}")
+        self.assertIn("ASAR entry    : i18n/en-US.json", res.stdout)
+        self.assertIn("Matched keys  : 1 (50.00%)", res.stdout)
+        self.assertIn("Missing keys  : 1", res.stdout)
+        self.assertEqual(load_json_file(out_file), {"brand_new_key_5x": "Brand New 5.x Feature"})
+        self.assertEqual(load_json_file(dump_file), mock_upstream)
 
 
 # ==============================================================================

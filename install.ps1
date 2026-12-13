@@ -7,6 +7,7 @@
     [Parameter(Mandatory=$false)][ValidateSet("enable", "disable", "status", "")][string]$Daemon = "",
     [Parameter(Mandatory=$false)][switch]$DaemonOn,
     [Parameter(Mandatory=$false)][switch]$DaemonOff,
+    [Parameter(Mandatory=$false)][switch]$NoDaemon,
     [Parameter(Mandatory=$false)][Alias("q")][switch]$Quiet,
     [Parameter(Mandatory=$false)][switch]$Silent,
     [Parameter(Mandatory=$false)][switch]$Offline,
@@ -34,6 +35,415 @@ $regRunName = "ClaudeDesktopChineseAutoHeal"
 $taskName = "ClaudeDesktopChineseWatcher"
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
+$asarEngineCode = @'
+using System;
+using System.IO;
+using System.Text;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Security.Cryptography;
+
+public class ClaudeAsarEngine {
+    public class SimpleJson {
+        public static object Parse(string json) {
+            int idx = 0;
+            return ParseValue(json, ref idx);
+        }
+
+        private static void SkipWhite(string s, ref int idx) {
+            while (idx < s.Length && char.IsWhiteSpace(s[idx])) idx++;
+        }
+
+        private static object ParseValue(string s, ref int idx) {
+            SkipWhite(s, ref idx);
+            if (idx >= s.Length) return null;
+            char c = s[idx];
+            if (c == '{') return ParseObject(s, ref idx);
+            if (c == '[') return ParseArray(s, ref idx);
+            if (c == '"') return ParseString(s, ref idx);
+            if (char.IsDigit(c) || c == '-') return ParseNumber(s, ref idx);
+            if (idx + 4 <= s.Length && string.Compare(s, idx, "true", 0, 4, StringComparison.Ordinal) == 0) { idx += 4; return true; }
+            if (idx + 5 <= s.Length && string.Compare(s, idx, "false", 0, 5, StringComparison.Ordinal) == 0) { idx += 5; return false; }
+            if (idx + 4 <= s.Length && string.Compare(s, idx, "null", 0, 4, StringComparison.Ordinal) == 0) { idx += 4; return null; }
+            throw new Exception("Unexpected JSON token at " + idx);
+        }
+
+        private static Dictionary<string, object> ParseObject(string s, ref int idx) {
+            var dict = new Dictionary<string, object>(StringComparer.Ordinal);
+            idx++;
+            while (true) {
+                SkipWhite(s, ref idx);
+                if (idx >= s.Length) break;
+                if (s[idx] == '}') { idx++; break; }
+                string key = ParseString(s, ref idx);
+                SkipWhite(s, ref idx);
+                if (idx < s.Length && s[idx] == ':') idx++;
+                object val = ParseValue(s, ref idx);
+                dict[key] = val;
+                SkipWhite(s, ref idx);
+                if (idx < s.Length && s[idx] == ',') idx++;
+                else if (idx < s.Length && s[idx] == '}') { idx++; break; }
+                else if (idx < s.Length) throw new Exception("Expected ',' or '}' at " + idx);
+            }
+            return dict;
+        }
+
+        private static List<object> ParseArray(string s, ref int idx) {
+            var list = new List<object>();
+            idx++;
+            while (true) {
+                SkipWhite(s, ref idx);
+                if (idx >= s.Length) break;
+                if (s[idx] == ']') { idx++; break; }
+                list.Add(ParseValue(s, ref idx));
+                SkipWhite(s, ref idx);
+                if (idx < s.Length && s[idx] == ',') idx++;
+                else if (idx < s.Length && s[idx] == ']') { idx++; break; }
+                else if (idx < s.Length) throw new Exception("Expected ',' or ']' at " + idx);
+            }
+            return list;
+        }
+
+        private static string ParseString(string s, ref int idx) {
+            SkipWhite(s, ref idx);
+            if (idx >= s.Length || s[idx] != '"') throw new Exception("Expected '\"' at " + idx);
+            idx++;
+            var sb = new StringBuilder();
+            while (idx < s.Length) {
+                char c = s[idx++];
+                if (c == '"') break;
+                if (c == '\\' && idx < s.Length) {
+                    char esc = s[idx++];
+                    if (esc == '"') sb.Append('"');
+                    else if (esc == '\\') sb.Append('\\');
+                    else if (esc == '/') sb.Append('/');
+                    else if (esc == 'b') sb.Append('\b');
+                    else if (esc == 'f') sb.Append('\f');
+                    else if (esc == 'n') sb.Append('\n');
+                    else if (esc == 'r') sb.Append('\r');
+                    else if (esc == 't') sb.Append('\t');
+                    else if (esc == 'u' && idx + 4 <= s.Length) {
+                        sb.Append((char)Convert.ToInt32(s.Substring(idx, 4), 16));
+                        idx += 4;
+                    } else {
+                        sb.Append(esc);
+                    }
+                } else {
+                    sb.Append(c);
+                }
+            }
+            return sb.ToString();
+        }
+
+        private static object ParseNumber(string s, ref int idx) {
+            int start = idx;
+            if (s[idx] == '-') idx++;
+            bool isFloat = false;
+            while (idx < s.Length) {
+                char ch = s[idx];
+                if (char.IsDigit(ch)) { idx++; continue; }
+                if (ch == '.' || ch == 'e' || ch == 'E' || ch == '+' || ch == '-') {
+                    isFloat = true;
+                    idx++;
+                    continue;
+                }
+                break;
+            }
+            string num = s.Substring(start, idx - start);
+            long lv;
+            if (!isFloat && long.TryParse(num, NumberStyles.Integer, CultureInfo.InvariantCulture, out lv)) {
+                return lv;
+            }
+            return double.Parse(num, CultureInfo.InvariantCulture);
+        }
+
+        public static string Serialize(object obj) {
+            var sb = new StringBuilder();
+            SerializeValue(obj, sb);
+            return sb.ToString();
+        }
+
+        private static void SerializeValue(object obj, StringBuilder sb) {
+            if (obj == null) { sb.Append("null"); return; }
+            if (obj is string) {
+                sb.Append('"');
+                foreach (char c in (string)obj) {
+                    if (c == '"') sb.Append("\\\"");
+                    else if (c == '\\') sb.Append("\\\\");
+                    else if (c == '\b') sb.Append("\\b");
+                    else if (c == '\f') sb.Append("\\f");
+                    else if (c == '\n') sb.Append("\\n");
+                    else if (c == '\r') sb.Append("\\r");
+                    else if (c == '\t') sb.Append("\\t");
+                    else if ((int)c < 32) sb.AppendFormat("\\u{0:x4}", (int)c);
+                    else sb.Append(c);
+                }
+                sb.Append('"');
+            } else if (obj is bool) {
+                sb.Append((bool)obj ? "true" : "false");
+            } else if (obj is long || obj is int || obj is uint || obj is ulong) {
+                sb.Append(Convert.ToString(obj, CultureInfo.InvariantCulture));
+            } else if (obj is double || obj is float) {
+                sb.Append(Convert.ToString(obj, CultureInfo.InvariantCulture));
+            } else if (obj is Dictionary<string, object>) {
+                sb.Append('{');
+                bool first = true;
+                foreach (var kvp in (Dictionary<string, object>)obj) {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    SerializeValue(kvp.Key, sb);
+                    sb.Append(':');
+                    SerializeValue(kvp.Value, sb);
+                }
+                sb.Append('}');
+            } else if (obj is List<object>) {
+                sb.Append('[');
+                bool first = true;
+                foreach (var item in (List<object>)obj) {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    SerializeValue(item, sb);
+                }
+                sb.Append(']');
+            } else {
+                SerializeValue(Convert.ToString(obj, CultureInfo.InvariantCulture), sb);
+            }
+        }
+    }
+
+    public class AsarEntry {
+        public string EntryPath;
+        public long DataStart;
+        public long Offset;
+        public long Size;
+        public bool IsUnpacked;
+        public Dictionary<string, object> RootHeader;
+        public Dictionary<string, object> EntryNode;
+    }
+
+    private static long ToLong(object val) {
+        if (val is long) return (long)val;
+        if (val is int) return (int)val;
+        if (val is double) return (long)(double)val;
+        if (val is string) return long.Parse((string)val, CultureInfo.InvariantCulture);
+        return Convert.ToInt64(val, CultureInfo.InvariantCulture);
+    }
+
+    private static uint ReadUInt32LE(Stream s) {
+        byte[] b = new byte[4];
+        int total = 0;
+        while (total < 4) {
+            int n = s.Read(b, total, 4 - total);
+            if (n <= 0) throw new EndOfStreamException("Unexpected EOF reading ASAR header");
+            total += n;
+        }
+        if (!BitConverter.IsLittleEndian) Array.Reverse(b);
+        return BitConverter.ToUInt32(b, 0);
+    }
+
+    private static void WriteUInt32LE(Stream s, uint val) {
+        byte[] b = BitConverter.GetBytes(val);
+        if (!BitConverter.IsLittleEndian) Array.Reverse(b);
+        s.Write(b, 0, 4);
+    }
+
+    public static AsarEntry FindEntry(string asarPath, string entryPath) {
+        if (string.IsNullOrEmpty(asarPath) || string.IsNullOrEmpty(entryPath) || !File.Exists(asarPath)) return null;
+        string normalized = entryPath.Replace('\\', '/').Trim('/');
+        string[] parts = normalized.Split(new char[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return null;
+
+        using (var fs = new FileStream(asarPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+            uint sizeFlag = ReadUInt32LE(fs);
+            uint headerBufSize = ReadUInt32LE(fs);
+            uint headerSize = ReadUInt32LE(fs);
+            uint headerJsonLen = ReadUInt32LE(fs);
+            if (sizeFlag != 4 || headerJsonLen > 128 * 1024 * 1024) {
+                throw new InvalidDataException("Invalid ASAR Pickle header in " + asarPath);
+            }
+            byte[] headerBytes = new byte[headerJsonLen];
+            int total = 0;
+            while (total < headerBytes.Length) {
+                int n = fs.Read(headerBytes, total, headerBytes.Length - total);
+                if (n <= 0) throw new EndOfStreamException("Truncated ASAR JSON header");
+                total += n;
+            }
+            long dataStart = 8L + (long)headerBufSize;
+            string jsonStr = Encoding.UTF8.GetString(headerBytes);
+            var root = SimpleJson.Parse(jsonStr) as Dictionary<string, object>;
+            if (root == null) return null;
+
+            Dictionary<string, object> curr = root;
+            for (int i = 0; i < parts.Length; i++) {
+                object filesObj;
+                if (!curr.TryGetValue("files", out filesObj)) return null;
+                var filesDict = filesObj as Dictionary<string, object>;
+                if (filesDict == null) return null;
+                object nextObj;
+                if (!filesDict.TryGetValue(parts[i], out nextObj)) return null;
+                var nextDict = nextObj as Dictionary<string, object>;
+                if (nextDict == null) return null;
+                if (i == parts.Length - 1) {
+                    if (!nextDict.ContainsKey("size")) return null;
+                    bool unpacked = nextDict.ContainsKey("unpacked") && (nextDict["unpacked"] is bool) && (bool)nextDict["unpacked"];
+                    long off = nextDict.ContainsKey("offset") ? ToLong(nextDict["offset"]) : 0L;
+                    long sz = ToLong(nextDict["size"]);
+                    return new AsarEntry {
+                        EntryPath = normalized,
+                        DataStart = dataStart,
+                        Offset = off,
+                        Size = sz,
+                        IsUnpacked = unpacked,
+                        RootHeader = root,
+                        EntryNode = nextDict
+                    };
+                }
+                curr = nextDict;
+            }
+        }
+        return null;
+    }
+
+    public static bool HasEntry(string asarPath, string entryPath) {
+        try {
+            var e = FindEntry(asarPath, entryPath);
+            return (e != null && !e.IsUnpacked);
+        } catch {
+            return false;
+        }
+    }
+
+    public static byte[] ReadEntryBytes(string asarPath, string entryPath) {
+        var entry = FindEntry(asarPath, entryPath);
+        if (entry == null) throw new FileNotFoundException("Entry not found in ASAR: " + entryPath);
+        if (entry.IsUnpacked) throw new InvalidOperationException("ASAR entry is unpacked: " + entryPath);
+        if (entry.Size > int.MaxValue) throw new InvalidOperationException("ASAR entry too large");
+
+        byte[] buf = new byte[(int)entry.Size];
+        using (var fs = new FileStream(asarPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+            fs.Seek(entry.DataStart + entry.Offset, SeekOrigin.Begin);
+            int total = 0;
+            while (total < buf.Length) {
+                int n = fs.Read(buf, total, buf.Length - total);
+                if (n <= 0) throw new EndOfStreamException("Unexpected EOF reading ASAR entry: " + entryPath);
+                total += n;
+            }
+        }
+        return buf;
+    }
+
+    public static string ReadEntryUtf8(string asarPath, string entryPath) {
+        byte[] raw = ReadEntryBytes(asarPath, entryPath);
+        return Encoding.UTF8.GetString(raw);
+    }
+
+    private static string Sha256Hex(byte[] data, int offset, int count) {
+        using (var sha = SHA256.Create()) {
+            byte[] h = sha.ComputeHash(data, offset, count);
+            return BitConverter.ToString(h).Replace("-", "").ToLowerInvariant();
+        }
+    }
+
+    private static void UpdateIntegrityNode(Dictionary<string, object> node, byte[] data) {
+        object intObj;
+        if (!node.TryGetValue("integrity", out intObj)) return;
+        var integrity = intObj as Dictionary<string, object>;
+        if (integrity == null) return;
+        long blockSize = integrity.ContainsKey("blockSize") ? ToLong(integrity["blockSize"]) : 4194304L;
+        if (blockSize <= 0) blockSize = 4194304L;
+        integrity["algorithm"] = "SHA256";
+        integrity["hash"] = Sha256Hex(data, 0, data.Length);
+        var blocks = new List<object>();
+        if (data.Length == 0) {
+            blocks.Add(Sha256Hex(data, 0, 0));
+        } else {
+            int pos = 0;
+            int bs = (int)Math.Min(blockSize, (long)int.MaxValue);
+            while (pos < data.Length) {
+                int len = Math.Min(bs, data.Length - pos);
+                blocks.Add(Sha256Hex(data, pos, len));
+                pos += len;
+            }
+        }
+        integrity["blocks"] = blocks;
+    }
+
+    public static string WriteEntryBytes(string asarPath, string entryPath, byte[] newBytes) {
+        var entry = FindEntry(asarPath, entryPath);
+        if (entry == null) throw new FileNotFoundException("Entry not found in ASAR: " + entryPath);
+        if (entry.IsUnpacked) throw new InvalidOperationException("ASAR entry is unpacked: " + entryPath);
+
+        if ((long)newBytes.Length <= entry.Size) {
+            byte[] padded = new byte[(int)entry.Size];
+            Buffer.BlockCopy(newBytes, 0, padded, 0, newBytes.Length);
+            for (int i = newBytes.Length; i < padded.Length; i++) {
+                padded[i] = 0x20;
+            }
+            using (var fs = new FileStream(asarPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) {
+                fs.Seek(entry.DataStart + entry.Offset, SeekOrigin.Begin);
+                fs.Write(padded, 0, padded.Length);
+                fs.Flush(true);
+            }
+            return "in-place";
+        }
+
+        long oldFileLen = new FileInfo(asarPath).Length;
+        long oldPayloadLen = Math.Max(0L, oldFileLen - entry.DataStart);
+        entry.EntryNode["offset"] = oldPayloadLen.ToString(CultureInfo.InvariantCulture);
+        entry.EntryNode["size"] = (long)newBytes.Length;
+        UpdateIntegrityNode(entry.EntryNode, newBytes);
+
+        string newHeaderJson = SimpleJson.Serialize(entry.RootHeader);
+        byte[] jsonBytes = Encoding.UTF8.GetBytes(newHeaderJson);
+        int alignedJsonLen = ((jsonBytes.Length + 3) / 4) * 4;
+        int padLen = alignedJsonLen - jsonBytes.Length;
+        uint headerSize = (uint)(alignedJsonLen + 4);
+        uint headerBufSize = headerSize + 4;
+
+        string tmpPath = Path.Combine(Path.GetTempPath(), "claude-asar-" + Guid.NewGuid().ToString("N") + ".tmp");
+        try {
+            using (var src = new FileStream(asarPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var dst = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None)) {
+                WriteUInt32LE(dst, 4);
+                WriteUInt32LE(dst, headerBufSize);
+                WriteUInt32LE(dst, headerSize);
+                WriteUInt32LE(dst, (uint)jsonBytes.Length);
+                dst.Write(jsonBytes, 0, jsonBytes.Length);
+                for (int i = 0; i < padLen; i++) dst.WriteByte(0);
+
+                src.Seek(entry.DataStart, SeekOrigin.Begin);
+                byte[] copyBuf = new byte[1024 * 1024];
+                long remaining = oldPayloadLen;
+                while (remaining > 0) {
+                    int chunk = (int)Math.Min(copyBuf.Length, remaining);
+                    int n = src.Read(copyBuf, 0, chunk);
+                    if (n <= 0) break;
+                    dst.Write(copyBuf, 0, n);
+                    remaining -= n;
+                }
+                dst.Write(newBytes, 0, newBytes.Length);
+                dst.Flush(true);
+            }
+
+            using (var srcTmp = new FileStream(tmpPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var targetStream = new FileStream(asarPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None)) {
+                srcTmp.CopyTo(targetStream, 1024 * 1024);
+                targetStream.Flush(true);
+            }
+        } finally {
+            if (File.Exists(tmpPath)) {
+                try { File.Delete(tmpPath); } catch {}
+            }
+        }
+        return "repack";
+    }
+}
+'@
+
+if (-not ([System.Management.Automation.PSTypeName]'ClaudeAsarEngine').Type) {
+    Add-Type -TypeDefinition $asarEngineCode -Language CSharp
+}
+
 function Write-Msg {
     param([string]$Message, [string]$Color = "Gray")
     if (-not $Quiet) {
@@ -57,7 +467,7 @@ function Test-FileWritable {
     param([string]$FilePath)
     if (-not $FilePath -or -not (Test-Path -LiteralPath $FilePath)) { return $false }
     try {
-        $fs = [System.IO.File]::Open($FilePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite)
+        $fs = [System.IO.File]::Open($FilePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::ReadWrite)
         $fs.Close()
         return $true
     } catch {
@@ -65,16 +475,15 @@ function Test-FileWritable {
     }
 }
 
-function Read-JsonDictionary {
-    param([Parameter(Mandatory=$true)][string]$FilePath)
-    $text = [System.IO.File]::ReadAllText($FilePath, [System.Text.Encoding]::UTF8)
+function Read-JsonDictionaryFromText {
+    param([Parameter(Mandatory=$true)][string]$Text)
     $dict = New-Object System.Collections.Specialized.OrderedDictionary ([System.StringComparer]::Ordinal)
 
     if ($PSVersionTable.PSVersion.Major -lt 6) {
         Add-Type -AssemblyName System.Web.Extensions -ErrorAction Stop
         $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
         $ser.MaxJsonLength = [int]::MaxValue
-        $raw = $ser.DeserializeObject($text)
+        $raw = $ser.DeserializeObject($Text)
         if ($raw -is [System.Collections.IDictionary]) {
             foreach ($entry in $raw.GetEnumerator()) {
                 $val = if ($null -ne $entry.Value) { [string]$entry.Value } else { "" }
@@ -82,7 +491,7 @@ function Read-JsonDictionary {
             }
         }
     } else {
-        $doc = [System.Text.Json.JsonDocument]::Parse($text)
+        $doc = [System.Text.Json.JsonDocument]::Parse($Text)
         try {
             foreach ($prop in $doc.RootElement.EnumerateObject()) {
                 $val = if ($prop.Value.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
@@ -97,6 +506,12 @@ function Read-JsonDictionary {
         }
     }
     return $dict
+}
+
+function Read-JsonDictionary {
+    param([Parameter(Mandatory=$true)][string]$FilePath)
+    $text = [System.IO.File]::ReadAllText($FilePath, [System.Text.Encoding]::UTF8)
+    return (Read-JsonDictionaryFromText -Text $text)
 }
 
 function Append-JsonEscapedString {
@@ -130,11 +545,8 @@ function Append-JsonEscapedString {
     [void]$Sb.Append('"')
 }
 
-function Write-JsonDictionary {
-    param(
-        [Parameter(Mandatory=$true)]$Dict,
-        [Parameter(Mandatory=$true)][string]$FilePath
-    )
+function ConvertTo-CompactJsonBytes {
+    param([Parameter(Mandatory=$true)]$Dict)
     $sb = New-Object System.Text.StringBuilder (1024 * 64)
     [void]$sb.Append('{')
     $first = $true
@@ -146,7 +558,16 @@ function Write-JsonDictionary {
         Append-JsonEscapedString -Sb $sb -Value ([string]$entry.Value)
     }
     [void]$sb.Append('}')
-    [System.IO.File]::WriteAllText($FilePath, $sb.ToString(), $utf8NoBom)
+    return $utf8NoBom.GetBytes($sb.ToString())
+}
+
+function Write-JsonDictionary {
+    param(
+        [Parameter(Mandatory=$true)]$Dict,
+        [Parameter(Mandatory=$true)][string]$FilePath
+    )
+    $bytes = ConvertTo-CompactJsonBytes -Dict $Dict
+    [System.IO.File]::WriteAllBytes($FilePath, $bytes)
 }
 
 function Get-CdnFile {
@@ -166,7 +587,7 @@ function Get-CdnFile {
         try {
             $wc = New-Object System.Net.WebClient
             $wc.Encoding = [System.Text.Encoding]::UTF8
-            $wc.Headers.Add("User-Agent", "ClaudeChineseInstaller/2.0")
+            $wc.Headers.Add("User-Agent", "ClaudeChineseInstaller/2.2")
             $wc.DownloadFile($url, $tmp)
             if ((Test-Path -LiteralPath $tmp) -and ((Get-Item -LiteralPath $tmp).Length -gt 100)) {
                 Move-Item -LiteralPath $tmp -Destination $Dest -Force
@@ -204,6 +625,7 @@ function Build-ForwardedArgs {
     if ($Doctor)    { $parts.Add("-Doctor") }
     if ($DaemonOn)  { $parts.Add("-DaemonOn") }
     if ($DaemonOff) { $parts.Add("-DaemonOff") }
+    if ($NoDaemon)  { $parts.Add("-NoDaemon") }
     if ($Daemon)    { $parts.Add("-Daemon `"$Daemon`"") }
     if ($Quiet)     { $parts.Add("-Quiet") }
     if ($Offline)   { $parts.Add("-Offline") }
@@ -257,10 +679,12 @@ function Start-ElevatedSelf {
 function Find-ClaudeI18nFile {
     if ($Path -and (Test-Path -LiteralPath $Path)) {
         if ($Path -like "*en-US.json") { return $Path }
+        if ($Path -like "*.asar") { return $null }
         $candidate = Join-Path $Path "app\resources\ion-dist\i18n\en-US.json"
         if (Test-Path -LiteralPath $candidate) { return $candidate }
         $found = Get-ChildItem -LiteralPath $Path -Filter "en-US.json" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($found) { return $found.FullName }
+        return $null
     }
 
     $appx = Get-AppxPackage -Name "*Claude*" -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1
@@ -288,20 +712,91 @@ function Find-ClaudeI18nFile {
 }
 
 function Find-ClaudeAsarArchive {
-    $roots = New-Object System.Collections.Generic.List[string]
-    if ($Path -and (Test-Path -LiteralPath $Path)) { $roots.Add($Path) }
-    $appx = Get-AppxPackage -Name "*Claude*" -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1
-    if ($appx -and $appx.InstallLocation) { $roots.Add($appx.InstallLocation) }
-    foreach ($dir in @("$env:LOCALAPPDATA\AnthropicClaude", "$env:LOCALAPPDATA\Programs\Claude", "$env:ProgramFiles\Claude", "${env:ProgramFiles(x86)}\Claude")) {
-        if (Test-Path -LiteralPath $dir) { $roots.Add($dir) }
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if ($Path -and (Test-Path -LiteralPath $Path)) {
+        if ((Get-Item -LiteralPath $Path) -is [System.IO.FileInfo]) {
+            if ($Path -like "*.asar") { return $Path }
+            return $null
+        }
+        foreach ($rel in @("app\resources\ion-dist.asar", "resources\ion-dist.asar", "ion-dist.asar")) {
+            $cand = Join-Path $Path $rel
+            if (Test-Path -LiteralPath $cand) { $candidates.Add($cand) }
+        }
+        $hit = Get-ChildItem -LiteralPath $Path -Filter "ion-dist.asar" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($hit) { $candidates.Add($hit.FullName) }
+    } else {
+        $roots = New-Object System.Collections.Generic.List[string]
+        $appx = Get-AppxPackage -Name "*Claude*" -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1
+        if ($appx -and $appx.InstallLocation) { $roots.Add($appx.InstallLocation) }
+        foreach ($dir in @("$env:LOCALAPPDATA\AnthropicClaude", "$env:LOCALAPPDATA\Programs\Claude", "$env:ProgramFiles\Claude", "${env:ProgramFiles(x86)}\Claude")) {
+            if (Test-Path -LiteralPath $dir) { $roots.Add($dir) }
+        }
+        foreach ($r in $roots) {
+            foreach ($rel in @("app\resources\ion-dist.asar", "resources\ion-dist.asar", "ion-dist.asar")) {
+                $cand = Join-Path $r $rel
+                if (Test-Path -LiteralPath $cand) { $candidates.Add($cand) }
+            }
+            $hit = Get-ChildItem -LiteralPath $r -Filter "ion-dist.asar" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($hit) { $candidates.Add($hit.FullName) }
+        }
     }
-    foreach ($r in $roots) {
-        foreach ($name in @("ion-dist.asar", "app.asar")) {
-            $hit = Get-ChildItem -LiteralPath $r -Filter $name -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($hit) { return $hit.FullName }
+
+    foreach ($asar in $candidates) {
+        if ([ClaudeAsarEngine]::HasEntry($asar, "i18n/en-US.json") -or [ClaudeAsarEngine]::HasEntry($asar, "resources/i18n/en-US.json")) {
+            return $asar
         }
     }
     return $null
+}
+
+function Resolve-ClaudeTarget {
+    $loose = Find-ClaudeI18nFile
+    if ($loose) {
+        return @{
+            Mode = "loose"
+            Path = $loose
+            EntryPath = $null
+            DisplayPath = $loose
+            IsStore = ($loose -like "*WindowsApps*")
+        }
+    }
+
+    $asar = Find-ClaudeAsarArchive
+    if ($asar) {
+        $entryPath = if ([ClaudeAsarEngine]::HasEntry($asar, "i18n/en-US.json")) {
+            "i18n/en-US.json"
+        } elseif ([ClaudeAsarEngine]::HasEntry($asar, "resources/i18n/en-US.json")) {
+            "resources/i18n/en-US.json"
+        } else {
+            $null
+        }
+        if ($entryPath) {
+            return @{
+                Mode = "asar"
+                Path = $asar
+                EntryPath = $entryPath
+                DisplayPath = "${asar}!/${entryPath}"
+                IsStore = ($asar -like "*WindowsApps*")
+            }
+        }
+    }
+    return $null
+}
+
+function Read-TargetRawBytes {
+    param([hashtable]$Target)
+    if ($Target.Mode -eq "asar") {
+        return [ClaudeAsarEngine]::ReadEntryBytes($Target.Path, $Target.EntryPath)
+    }
+    return [System.IO.File]::ReadAllBytes($Target.Path)
+}
+
+function Read-TargetText {
+    param([hashtable]$Target)
+    if ($Target.Mode -eq "asar") {
+        return [ClaudeAsarEngine]::ReadEntryUtf8($Target.Path, $Target.EntryPath)
+    }
+    return [System.IO.File]::ReadAllText($Target.Path, [System.Text.Encoding]::UTF8)
 }
 
 function Ensure-WritableFile {
@@ -360,7 +855,6 @@ function Set-DaemonState {
 
         $cmd = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$watcherDst`" -RunOnce -Quiet"
 
-        # Layer 1: Scheduled Task (Elevated when available)
         try {
             $actionObj = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$watcherDst`""
             $triggerObj = New-ScheduledTaskTrigger -AtLogOn
@@ -369,10 +863,8 @@ function Set-DaemonState {
             Register-ScheduledTask -TaskName $taskName -Action $actionObj -Trigger $triggerObj -Settings $settingsObj -Principal $principalObj -Force -ErrorAction SilentlyContinue | Out-Null
         } catch {}
 
-        # Layer 2: HKCU Run registry autostart
         Set-ItemProperty -Path $regRunKey -Name $regRunName -Value $cmd -Force -ErrorAction SilentlyContinue
 
-        # Layer 3: Shell:Startup User Startup Folder
         try {
             $startupDir = [Environment]::GetFolderPath('Startup')
             if ($startupDir -and (Test-Path -LiteralPath $startupDir)) {
@@ -429,6 +921,9 @@ function Resolve-Dictionary {
 
     if ($localDict -and (Test-Path -LiteralPath $localDict)) {
         Write-Msg "正在加载本地离线包翻译字典..." "Green"
+        if (-not (Test-Path -LiteralPath $cacheDir)) {
+            New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+        }
         Copy-Item -LiteralPath $localDict -Destination $cachedDict -Force
         return
     }
@@ -486,16 +981,12 @@ function Resolve-Dictionary {
 }
 
 function Invoke-InstallPatch {
-    $i18nFile = Find-ClaudeI18nFile
-    if (-not $i18nFile) {
-        $asarFile = Find-ClaudeAsarArchive
-        if ($asarFile) {
-            throw "Found Claude archive ($asarFile), but unpacked i18n/en-US.json was not present. Please report your Claude version on GitHub Issues for .asar support."
-        }
+    $target = Resolve-ClaudeTarget
+    if (-not $target) {
         throw "Could not locate Claude Desktop installation. Please ensure Claude is installed."
     }
 
-    if (($i18nFile -like "*WindowsApps*") -or (-not (Test-FileWritable -FilePath $i18nFile))) {
+    if (($target.IsStore) -or (-not (Test-FileWritable -FilePath $target.Path))) {
         Start-ElevatedSelf
     }
 
@@ -503,23 +994,23 @@ function Invoke-InstallPatch {
     Write-Msg "     Claude Desktop Chinese Patch Universal Installer      " "Cyan"
     Write-Msg "     (Zero-Dependency Hot Patch + Auto-Healing Daemon)    " "Cyan"
     Write-Msg "==========================================================" "Cyan"
-    Write-Msg "目标语言文件: $i18nFile" "Green"
+    Write-Msg "目标位置 ($($target.Mode.ToUpper())): $($target.DisplayPath)" "Green"
 
     if (-not (Test-Path -LiteralPath $cacheDir)) {
         New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
     }
 
-    # Backup original en-US.json only when it is actually unpatched English (< 500 CJK chars)
-    $currentText = [System.IO.File]::ReadAllText($i18nFile, [System.Text.Encoding]::UTF8)
+    $currentBytes = Read-TargetRawBytes -Target $target
+    $currentText = [System.Text.Encoding]::UTF8.GetString($currentBytes)
     if ((-not (Test-Path -LiteralPath $backupFile)) -and ((Get-CjkCount -Text $currentText) -lt 500)) {
         Write-Msg "正在备份官方原版语言文件到 $backupFile..." "Green"
-        Copy-Item -LiteralPath $i18nFile -Destination $backupFile -Force
+        [System.IO.File]::WriteAllBytes($backupFile, $currentBytes)
     }
 
     Resolve-Dictionary
 
     Write-Msg "正在执行大小写敏感安全增量合并 (Zero-BOM)..." "Green"
-    $enDict = Read-JsonDictionary -FilePath $i18nFile
+    $enDict = Read-JsonDictionaryFromText -Text $currentText
     $zhDict = Read-JsonDictionary -FilePath $cachedDict
 
     $merged = New-Object System.Collections.Specialized.OrderedDictionary ([System.StringComparer]::Ordinal)
@@ -538,34 +1029,50 @@ function Invoke-InstallPatch {
         }
     }
 
-    $tempFile = Join-Path $cacheDir ("en-US-patched-" + [Guid]::NewGuid().ToString("N") + ".json")
-    Write-JsonDictionary -Dict $merged -FilePath $tempFile
+    $mergedBytes = ConvertTo-CompactJsonBytes -Dict $merged
+    Ensure-WritableFile -FilePath $target.Path | Out-Null
 
-    Ensure-WritableFile -FilePath $i18nFile | Out-Null
     $success = $false
+    $writeMode = "file"
     for ($i = 1; $i -le 5; $i++) {
         try {
-            [System.IO.File]::Copy($tempFile, $i18nFile, $true)
+            if ($target.Mode -eq "asar") {
+                $writeMode = [ClaudeAsarEngine]::WriteEntryBytes($target.Path, $target.EntryPath, $mergedBytes)
+            } else {
+                $tempFile = Join-Path $cacheDir ("en-US-patched-" + [Guid]::NewGuid().ToString("N") + ".json")
+                [System.IO.File]::WriteAllBytes($tempFile, $mergedBytes)
+                try {
+                    [System.IO.File]::Copy($tempFile, $target.Path, $true)
+                } finally {
+                    Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
+                }
+            }
             $success = $true
             break
         } catch {
             Start-Sleep -Milliseconds (300 * $i)
         }
     }
-    Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
 
     if (-not $success) {
-        throw "Failed to update language file. Ensure you have administrator permissions."
+        throw "Failed to update Claude language resource. Ensure Claude is closed or run as Administrator."
     }
 
-    Set-DaemonState -Action "enable" | Out-Null
+    if (-not $NoDaemon) {
+        Set-DaemonState -Action "enable" | Out-Null
+    }
+
+    $pct = if ($total -gt 0) { [Math]::Round(($translated / $total) * 100, 1) } else { 0 }
 
     Write-Msg ""
     Write-Msg "==========================================================" "Cyan"
     Write-Msg "     [+] 汉化补丁安装成功！(Patch Successfully Installed) " "Green"
     Write-Msg "==========================================================" "Cyan"
-    Write-Msg "  [*] 已汉化 $translated / $total 个语言词条，已开启三重自愈守护！" "Yellow"
-    Write-Msg "  [*] 重启 Claude Desktop (或按 Ctrl + R 刷新) 即可查看完整中文界面。" "Green"
+    Write-Msg "  [*] 已汉化 $translated / $total 个语言词条 ($pct%, 模式: $writeMode)" "Yellow"
+    if ($total -gt 25000 -and $pct -lt 60) {
+        Write-Msg "  [*] 检测到 5.x 新版大幅扩充词库，可用 scripts/diff_upstream.py 提取新增词条" "Cyan"
+    }
+    Write-Msg "  [*] 重启 Claude Desktop (或按 Ctrl + R 刷新) 即可查看中文界面。" "Green"
     Write-Msg "==========================================================" "Cyan"
 
     if ($Restart) {
@@ -614,21 +1121,26 @@ function Show-WatcherLog {
 }
 
 function Invoke-RestoreBackup {
-    $i18nFile = Find-ClaudeI18nFile
-    if (-not $i18nFile -or -not (Test-Path -LiteralPath $backupFile)) {
-        throw "Backup file not found at $backupFile."
+    $target = Resolve-ClaudeTarget
+    if (-not $target -or -not (Test-Path -LiteralPath $backupFile)) {
+        throw "Backup file or target Claude installation not found ($backupFile)."
     }
-    if (($i18nFile -like "*WindowsApps*") -or (-not (Test-FileWritable -FilePath $i18nFile))) {
+    if (($target.IsStore) -or (-not (Test-FileWritable -FilePath $target.Path))) {
         Start-ElevatedSelf
     }
 
     Set-DaemonState -Action "disable" | Out-Null
-    Ensure-WritableFile -FilePath $i18nFile | Out-Null
+    Ensure-WritableFile -FilePath $target.Path | Out-Null
 
+    $backupBytes = [System.IO.File]::ReadAllBytes($backupFile)
     $success = $false
     for ($i = 1; $i -le 5; $i++) {
         try {
-            [System.IO.File]::Copy($backupFile, $i18nFile, $true)
+            if ($target.Mode -eq "asar") {
+                [void][ClaudeAsarEngine]::WriteEntryBytes($target.Path, $target.EntryPath, $backupBytes)
+            } else {
+                [System.IO.File]::Copy($backupFile, $target.Path, $true)
+            }
             $success = $true
             break
         } catch {
@@ -636,11 +1148,12 @@ function Invoke-RestoreBackup {
         }
     }
     if (-not $success) {
-        throw "Failed to restore backup file to $i18nFile."
+        throw "Failed to restore backup to $($target.DisplayPath)."
     }
 
     $backupDict = Read-JsonDictionary -FilePath $backupFile
-    $restoredDict = Read-JsonDictionary -FilePath $i18nFile
+    $restoredText = Read-TargetText -Target $target
+    $restoredDict = Read-JsonDictionaryFromText -Text $restoredText
     if ($restoredDict.Count -ne $backupDict.Count) {
         throw "Restore verification mismatch: expected $($backupDict.Count) keys, got $($restoredDict.Count)."
     }
@@ -648,16 +1161,17 @@ function Invoke-RestoreBackup {
 }
 
 function Invoke-CheckDiagnostics {
-    $i18nFile = Find-ClaudeI18nFile
+    $target = Resolve-ClaudeTarget
     $hasBackup = Test-Path -LiteralPath $backupFile
     $daemonActive = Set-DaemonState -Action "status"
 
     $dictKeys = 0
     $chineseRatio = 0.0
     $statusLabel = "unpatched"
-    if ($i18nFile -and (Test-Path -LiteralPath $i18nFile)) {
+    if ($target) {
         try {
-            $parsed = Read-JsonDictionary -FilePath $i18nFile
+            $rawText = Read-TargetText -Target $target
+            $parsed = Read-JsonDictionaryFromText -Text $rawText
             $dictKeys = $parsed.Count
             if ($dictKeys -gt 0) {
                 $cjkEntries = 0
@@ -665,7 +1179,7 @@ function Invoke-CheckDiagnostics {
                     if ($v -match "[\u4e00-\u9fff]") { $cjkEntries++ }
                 }
                 $chineseRatio = [Math]::Round($cjkEntries / $dictKeys, 4)
-                if ($cjkEntries -gt 500) {
+                if ($cjkEntries -gt 500 -or ($dictKeys -le 100 -and $chineseRatio -ge 0.4)) {
                     $statusLabel = if ($daemonActive) { "healthy" } else { "patched" }
                 }
             }
@@ -674,20 +1188,24 @@ function Invoke-CheckDiagnostics {
         }
     }
 
+    $displayPath = if ($target) { $target.DisplayPath } else { $null }
+    $modeLabel = if ($target) { $target.Mode } else { "none" }
+
     if ($Json) {
         $data = [ordered]@{
             project = "Claude-Desktop-Chinese"
-            version = "2.1.0"
+            version = "2.2.0"
             platform = "windows"
-            claude_path = $i18nFile
+            target_mode = $modeLabel
+            claude_path = $displayPath
             status = $statusLabel
             tier_a_watcher_active = $daemonActive
             dictionary_keys = $dictKeys
             chinese_ratio = $chineseRatio
-            i18nFile = $i18nFile
+            i18nFile = $displayPath
             hasBackup = $hasBackup
             daemonActive = $daemonActive
-            healthy = ($null -ne $i18nFile)
+            healthy = ($null -ne $target)
         }
         Write-Output ($data | ConvertTo-Json)
         return
@@ -696,7 +1214,8 @@ function Invoke-CheckDiagnostics {
     Write-Msg "==========================================================" "Cyan"
     Write-Msg "     Claude Desktop Chinese Patch Diagnostics             " "Cyan"
     Write-Msg "==========================================================" "Cyan"
-    Write-Msg "  Language File Location : $(if ($i18nFile) { $i18nFile } else { 'NOT FOUND' })"
+    Write-Msg "  Target Mode            : $modeLabel"
+    Write-Msg "  Language File Location : $(if ($displayPath) { $displayPath } else { 'NOT FOUND' })"
     Write-Msg "  Localization Status    : $statusLabel ($dictKeys keys, ratio=$chineseRatio)"
     Write-Msg "  Original Backup File   : $(if ($hasBackup) { 'PRESENT [OK]' } else { 'MISSING' })"
     Write-Msg "  Auto-Healing Daemon    : $(if ($daemonActive) { 'ENABLED [OK]' } else { 'DISABLED' })"
@@ -706,7 +1225,7 @@ function Invoke-CheckDiagnostics {
 function Invoke-ClaudeDoctorDiagnostics {
     Write-Host "==========================================================" -ForegroundColor DarkYellow
     Write-Host "       Claude Desktop Chinese Patch System Doctor         " -ForegroundColor DarkYellow
-    Write-Host "      [+] Windows Store & MSIX Health Inspector           " -ForegroundColor DarkYellow
+    Write-Host "      [+] Windows Store, MSIX & ASAR Health Inspector     " -ForegroundColor DarkYellow
     Write-Host "==========================================================" -ForegroundColor DarkYellow
 
     $osVer = [System.Environment]::OSVersion.VersionString
@@ -718,28 +1237,31 @@ function Invoke-ClaudeDoctorDiagnostics {
     Write-Host "  * Administrative Level   : $(if ($isAdmin) { '[PASS] Elevated (Administrator)' } else { '[INFO] Standard User (UAC auto-elevates when needed)' })" -ForegroundColor $(if ($isAdmin) { "Green" } else { "Cyan" })
 
     Write-Host "`n[2/5] Claude Installation & Target Detection:" -ForegroundColor Yellow
-    $targetFile = Find-ClaudeI18nFile
-    $asarFile = if (-not $targetFile) { Find-ClaudeAsarArchive } else { $null }
-    $isStore = if ($targetFile -like "*WindowsApps*") { "Windows Store (MSIX Package)" } else { "Standard Win32 Application" }
-    Write-Host "  * Target Type            : $(if ($targetFile) { $isStore } elseif ($asarFile) { 'ASAR Packed Archive [UNSUPPORTED_LAYOUT]' } else { 'NOT FOUND [FAIL]' })" -ForegroundColor $(if ($targetFile) { "White" } else { "Red" })
-    Write-Host "  * Language File Path     : $(if ($targetFile) { $targetFile } elseif ($asarFile) { $asarFile + ' (packed)' } else { 'NOT FOUND' })" -ForegroundColor White
+    $target = Resolve-ClaudeTarget
+    $targetType = if ($target) {
+        if ($target.IsStore) { "Windows Store / MSIX ($($target.Mode))" } else { "Desktop ($($target.Mode))" }
+    } else {
+        "NOT FOUND [FAIL]"
+    }
+    Write-Host "  * Target Type            : $targetType" -ForegroundColor $(if ($target) { "White" } else { "Red" })
+    Write-Host "  * Language Target        : $(if ($target) { $target.DisplayPath } else { 'NOT FOUND' })" -ForegroundColor White
 
-    Write-Host "`n[3/5] Chinese Language File & ACL Permission Status:" -ForegroundColor Yellow
+    Write-Host "`n[3/5] Chinese Language Resource & ACL Permission Status:" -ForegroundColor Yellow
     $fileWritable = $false
     $chineseCharCount = 0
     $jsonValid = $false
-    if ($targetFile -and (Test-Path -LiteralPath $targetFile)) {
+    if ($target) {
         try {
-            $content = [System.IO.File]::ReadAllText($targetFile, [System.Text.Encoding]::UTF8)
+            $content = Read-TargetText -Target $target
             $chineseCharCount = Get-CjkCount -Text $content
-            $parsed = Read-JsonDictionary -FilePath $targetFile
+            $parsed = Read-JsonDictionaryFromText -Text $content
             $jsonValid = ($parsed.Count -gt 0)
-            $fileWritable = Test-FileWritable -FilePath $targetFile
+            $fileWritable = Test-FileWritable -FilePath $target.Path
         } catch {}
     }
     $isPatched = $chineseCharCount -gt 500
     Write-Host "  * JSON Integrity         : $(if ($jsonValid) { '[PASS] Valid UTF-8 JSON' } else { '[WARN] Unreadable or Invalid' })" -ForegroundColor $(if ($jsonValid) { "Green" } else { "Yellow" })
-    Write-Host "  * Chinese Characters     : $chineseCharCount $(if ($isPatched) { '[PASS] (Fully Translated)' } else { '[WARN] (English Original)' })" -ForegroundColor $(if ($isPatched) { "Green" } else { "Yellow" })
+    Write-Host "  * Chinese Characters     : $chineseCharCount $(if ($isPatched) { '[PASS] (Translated)' } else { '[WARN] (English Original)' })" -ForegroundColor $(if ($isPatched) { "Green" } else { "Yellow" })
     Write-Host "  * ACL Write Access       : $(if ($fileWritable) { '[PASS] Unrestricted Write Access' } else { '[WARN] Protected Directory' })" -ForegroundColor $(if ($fileWritable) { "Green" } else { "Yellow" })
 
     Write-Host "`n[4/5] Triple-Layer Auto-Healing Daemon Status:" -ForegroundColor Yellow
@@ -771,7 +1293,7 @@ function Invoke-ClaudeDoctorDiagnostics {
             $req = [System.Net.WebRequest]::Create($m.Url)
             $req.Method = "HEAD"
             $req.Timeout = 4000
-            $req.UserAgent = "ClaudeDoctor/2.0"
+            $req.UserAgent = "ClaudeDoctor/2.2"
             $resp = $req.GetResponse()
             $sw.Stop()
             $resp.Close()
@@ -783,7 +1305,7 @@ function Invoke-ClaudeDoctorDiagnostics {
 
     $daemonHealthy = $watcherPresent -and ($task -or $regExists -or $lnkExists)
     $overallScore = 100
-    if (-not $targetFile) { $overallScore -= 50 }
+    if (-not $target) { $overallScore -= 50 }
     if (-not $isPatched) { $overallScore -= 30 }
     if (-not $fileWritable) { $overallScore -= 10 }
     if (-not $daemonHealthy) { $overallScore -= 10 }
@@ -791,7 +1313,7 @@ function Invoke-ClaudeDoctorDiagnostics {
     Write-Host "`n==========================================================" -ForegroundColor DarkYellow
     Write-Host "  Doctor Health Score : $overallScore / 100" -ForegroundColor $(if ($overallScore -ge 80) { "Green" } elseif ($overallScore -ge 50) { "Yellow" } else { "Red" })
     if ($overallScore -ge 80) {
-        Write-Host "  Diagnostic Status   : HEALTHY [Claude Localization 100% Active & Protected]" -ForegroundColor Green
+        Write-Host "  Diagnostic Status   : HEALTHY [Claude Localization Active & Protected]" -ForegroundColor Green
     } else {
         Write-Host "  Remediation Action  : Run 'powershell -ExecutionPolicy Bypass -File install.ps1' to auto-repair." -ForegroundColor Yellow
     }
@@ -799,7 +1321,6 @@ function Invoke-ClaudeDoctorDiagnostics {
     if ($overallScore -ge 80) { return 0 } else { return 1 }
 }
 
-# Parameter Dispatcher
 if ($Log) { Show-WatcherLog; exit 0 }
 if ($Doctor) {
     $res = Invoke-ClaudeDoctorDiagnostics
@@ -822,5 +1343,4 @@ if ($Daemon -eq "status") {
     if ($st) { exit 0 } else { exit 1 }
 }
 
-# Default: Install / Update Patch
 Invoke-InstallPatch

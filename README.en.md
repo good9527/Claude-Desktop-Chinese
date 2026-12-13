@@ -11,7 +11,7 @@
 
 [![Release](https://img.shields.io/github/v/release/good9527/Claude-Desktop-Chinese?style=flat-square&color=d97706&labelColor=18181b&label=Release)](https://github.com/good9527/Claude-Desktop-Chinese/releases)
 [![CI Build](https://img.shields.io/github/actions/workflow/status/good9527/Claude-Desktop-Chinese/ci.yml?style=flat-square&labelColor=18181b&label=CI)](https://github.com/good9527/Claude-Desktop-Chinese/actions)
-[![Tests](https://img.shields.io/badge/Tests-26%2F26_Passed-16a34a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
+[![Tests](https://img.shields.io/badge/Tests-30%2F30_Passed-16a34a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![Coverage](https://img.shields.io/badge/Coverage-100%25_(22337_Keys)-d97706?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![Platform](https://img.shields.io/badge/Platform-Windows_%C2%B7_macOS_%C2%B7_Linux-27272a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![License](https://img.shields.io/badge/License-MIT-27272a?style=flat-square&labelColor=18181b)](LICENSE)
@@ -29,13 +29,14 @@
 </p>
 
 <a id="whats-new"></a>
-## `01` · What's New in v2.0
+## `01` · What's New in v2.2
 
-- **Two-Pass Full Dictionary Audit (22,337 Keys, 100% Coverage)**: Eliminated machine-translated fragments, recursive term bugs, ICU MessageFormat syntax errors, and React-Intl tag mismatches — with **0 ICU AST or punctuation errors**.
+- **Claude Desktop 5.x `ion-dist.asar` Native Support**: Zero-dependency C# ASAR Pickle engine on Windows and Python stdlib ASAR engine on macOS/Linux — performs equal-length space-padded in-place patching (~30ms) with automatic atomic repack fallback, while remaining 100% backward compatible with unpacked `en-US.json` builds.
+- **Two-Pass Full Dictionary Audit (22,337 Keys)**: Eliminated machine-translated fragments, recursive term bugs, ICU MessageFormat syntax errors, and React-Intl tag mismatches — with **0 ICU AST or punctuation errors**, plus direct `.asar` extraction in `scripts/diff_upstream.py`.
 - **SHA256 Manifest Smart Sync (`dist/manifest.json`)**: Online installers verify the lightweight manifest hash first, skipping redundant 1.5 MB downloads when cached strings are up to date and validating SHA256 before atomic replacement.
 - **PowerShell 5.1 & 7+ Case-Sensitive Zero-BOM Engine**: Ordinal case-sensitive dictionary engine outputting clean UTF-8 without BOM.
 - **Smart Elevation + `-Restart` / `-Log` Flags**: Silent Win32 installs, one-click UAC with flag forwarding for Windows Store MSIX, optional automatic app restart (`-Restart`), and built-in watcher log inspection (`-Log` / `--log`).
-- **26/26 Automated E2E Tests**: Full ICU AST validation, SHA256 manifest verification, Chinglish guards, and live Windows PowerShell 5.1 zero-BOM merge testing.
+- **30/30 Automated E2E Tests**: Full ICU AST validation, SHA256 manifest verification, Chinglish guards, ASAR in-place & repack roundtrip testing, and live Windows PowerShell 5.1 zero-BOM merge testing.
 
 ---
 
@@ -73,6 +74,7 @@ curl -fsSL https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/i
 | Status check / JSON schema output | `-Check -Json` (`-c -Json`) | `--check --json` (`-c --json`) |
 | Auto-heal daemon control | `-Daemon enable\|disable\|status` | `--daemon enable\|disable\|status` |
 | Install & restart Claude Desktop | `-Restart` | *(restart app manually)* |
+| Skip background daemon setup | `-NoDaemon` | — |
 | Show recent watcher log | `-Log` | `--log` |
 | Offline mode (cached / local dict) | `-Offline` | `--offline` |
 | Custom install or `en-US.json` path | `-Path "<path>"` (`-p`) | `--path "<path>"` (`-p`) |
@@ -92,7 +94,7 @@ curl -fsSL https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/i
 | **Linux (Desktop standard paths)** | ✓ `install.sh` | ✓ Standard / `sudo` | ✓ `systemd --user` timer / `cron` |
 
 > [!NOTE]
-> This patch targets unpacked `ion-dist/i18n/en-US.json` language resources and never modifies MCP configs, prompts, or model output. If a future Claude Desktop release packages `en-US.json` inside an `.asar` archive, the installer and `-Doctor` will surface the detected archive path so you can report it via [GitHub Issues](https://github.com/good9527/Claude-Desktop-Chinese/issues).
+> This patch automatically detects both unpacked `ion-dist/i18n/en-US.json` (2.x–4.x) and packed `ion-dist.asar` archives (`AnthropicPBC.Claude` 5.x+) across Windows, macOS, and Linux, without touching MCP configs, prompts, or model output. Use `python scripts/diff_upstream.py <path-to-ion-dist.asar> --out missing.json` to inspect untranslated upstream keys.
 
 ---
 
