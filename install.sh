@@ -11,6 +11,7 @@ REPO_OWNER="good9527"
 REPO_NAME="Claude-Desktop-Chinese"
 CACHE_DIR="$HOME/.claude-chinese-patch"
 BACKUP_FILE="$CACHE_DIR/en-US-original.json"
+DYNAMIC_BACKUP_FILE="$CACHE_DIR/en-US-dynamic-original.json"
 CACHED_DICT="$CACHE_DIR/zh-CN.json"
 HEAL_SCRIPT="$CACHE_DIR/heal.sh"
 MAC_LABEL="com.good9527.claude-chinese-watcher"
@@ -346,10 +347,10 @@ PY
 }
 
 patch_target() {
-    python3 - "$TARGET_MODE" "$TARGET_PATH" "$TARGET_ENTRY" "$CACHED_DICT" "$BACKUP_FILE" <<'PY'
+    python3 - "$TARGET_MODE" "$TARGET_PATH" "$TARGET_ENTRY" "$CACHED_DICT" "$BACKUP_FILE" "$DYNAMIC_BACKUP_FILE" <<'PY'
 import hashlib, json, os, shutil, struct, sys, tempfile
 
-mode, target_path, entry_path, dict_file, backup_file = sys.argv[1:6]
+mode, target_path, entry_path, dict_file, backup_file, dynamic_backup_file = sys.argv[1:7]
 
 def read_asar_entry(asar_path, ep):
     parts = [p for p in ep.strip("/").split("/") if p]
@@ -359,7 +360,11 @@ def read_asar_entry(asar_path, ep):
         data_start = 8 + buf_size
         curr = root
         for seg in parts:
-            curr = curr["files"][seg]
+            curr = curr.get("files", {}).get(seg)
+            if not isinstance(curr, dict):
+                return None
+        if curr.get("unpacked") or "size" not in curr:
+            return None
         off = int(curr.get("offset", 0))
         sz = int(curr["size"])
         f.seek(data_start + off)
@@ -462,6 +467,19 @@ merged_bytes = json.dumps(merged, ensure_ascii=False, separators=(",", ":")).enc
 
 if mode == "asar":
     wmode = write_asar_entry(target_path, entry_path, merged_bytes)
+    dyn_entry = "i18n/dynamic/en-US.json"
+    dyn_info = read_asar_entry(target_path, dyn_entry)
+    if dyn_info is not None:
+        dyn_raw = dyn_info[0]
+        dyn_text = dyn_raw.decode("utf-8-sig")
+        if not os.path.isfile(dynamic_backup_file) and sum(1 for c in dyn_text if "\u4e00" <= c <= "\u9fff") < 10:
+            os.makedirs(os.path.dirname(dynamic_backup_file), exist_ok=True)
+            with open(dynamic_backup_file, "wb") as bf:
+                bf.write(dyn_raw)
+        dyn_en = json.loads(dyn_text)
+        dyn_merged = {k: (zh[k] if isinstance(zh.get(k), str) and zh[k] else v) for k, v in dyn_en.items()}
+        dyn_bytes = json.dumps(dyn_merged, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        write_asar_entry(target_path, dyn_entry, dyn_bytes)
 else:
     target_dir = os.path.dirname(os.path.abspath(target_path))
     fd, tmp_path = tempfile.mkstemp(prefix=".en-US-patched-", suffix=".json", dir=target_dir)
@@ -481,10 +499,10 @@ PY
 }
 
 restore_target() {
-    python3 - "$TARGET_MODE" "$TARGET_PATH" "$TARGET_ENTRY" "$BACKUP_FILE" <<'PY'
+    python3 - "$TARGET_MODE" "$TARGET_PATH" "$TARGET_ENTRY" "$BACKUP_FILE" "$DYNAMIC_BACKUP_FILE" <<'PY'
 import hashlib, json, os, struct, sys, tempfile
 
-mode, target_path, entry_path, backup_file = sys.argv[1:5]
+mode, target_path, entry_path, backup_file, dynamic_backup_file = sys.argv[1:6]
 with open(backup_file, "rb") as f:
     raw = f.read()
 
@@ -519,6 +537,26 @@ else:
             os.fsync(f.fileno())
     else:
         raise RuntimeError("Unexpected restore buffer overflow")
+    if os.path.isfile(dynamic_backup_file):
+        with open(dynamic_backup_file, "rb") as df:
+            dyn_raw = df.read()
+        dparts = ["i18n", "dynamic", "en-US.json"]
+        with open(target_path, "rb") as f:
+            flag, buf_size, hdr_size, str_len = struct.unpack("<4I", f.read(16))
+            root = json.loads(f.read(str_len).decode("utf-8"))
+            data_start = 8 + buf_size
+        curr = root
+        for seg in dparts:
+            curr = curr.get("files", {}).get(seg) if isinstance(curr, dict) else None
+        if isinstance(curr, dict) and "size" in curr and not curr.get("unpacked"):
+            doff = int(curr.get("offset", 0))
+            dsz = int(curr["size"])
+            if len(dyn_raw) <= dsz:
+                with open(target_path, "r+b") as f:
+                    f.seek(data_start + doff)
+                    f.write(dyn_raw + b" " * (dsz - len(dyn_raw)))
+                    f.flush()
+                    os.fsync(f.fileno())
 print("Restored original English resource successfully.")
 PY
 }
@@ -641,6 +679,18 @@ else:
             f.write(merged_bytes + b" " * (sz - len(merged_bytes)))
             f.flush()
             os.fsync(f.fileno())
+    dyn_info = read_asar_entry(target, "i18n/dynamic/en-US.json")
+    if dyn_info is not None:
+        draw, _, _, dstart, doff, dsz = dyn_info
+        den = json.loads(draw.decode("utf-8-sig"))
+        dmerged = {k: (zh[k] if isinstance(zh.get(k), str) and zh[k] else v) for k, v in den.items()}
+        dbytes = json.dumps(dmerged, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(dbytes) <= dsz:
+            with open(target, "r+b") as f:
+                f.seek(dstart + doff)
+                f.write(dbytes + b" " * (dsz - len(dbytes)))
+                f.flush()
+                os.fsync(f.fileno())
 PY
 SH
     chmod +x "$HEAL_SCRIPT"
@@ -786,7 +836,7 @@ else:
 
 payload = {
     "project": "Claude-Desktop-Chinese",
-    "version": "2.2.0",
+    "version": "2.3.0",
     "platform": platform_name,
     "target_mode": target_mode,
     "claude_path": display_path or None,

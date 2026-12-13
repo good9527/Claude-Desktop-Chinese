@@ -7,12 +7,12 @@
 **简体中文** · [English](README.en.md)
 
 # Anthropic Claude Desktop 深度汉化补丁与自愈系统
-### 攻破微软商店权限锁 · 22,337 词条 100% 覆盖 · 官方升级自动保活 · 零 BOM 大小写敏感引擎
+### 攻破微软商店权限锁 · 63,452 词条全量覆盖 · 官方升级自动保活 · 零 BOM 大小写敏感引擎
 
 [![Release](https://img.shields.io/github/v/release/good9527/Claude-Desktop-Chinese?style=flat-square&color=d97706&labelColor=18181b&label=Release)](https://github.com/good9527/Claude-Desktop-Chinese/releases)
 [![CI Build](https://img.shields.io/github/actions/workflow/status/good9527/Claude-Desktop-Chinese/ci.yml?style=flat-square&labelColor=18181b&label=CI)](https://github.com/good9527/Claude-Desktop-Chinese/actions)
 [![Tests](https://img.shields.io/badge/Tests-30%2F30_Passed-16a34a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
-[![Coverage](https://img.shields.io/badge/Coverage-100%25_(22337_Keys)-d97706?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
+[![Coverage](https://img.shields.io/badge/Coverage-100%25_(63452_Keys)-d97706?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![Platform](https://img.shields.io/badge/Platform-Windows_%C2%B7_macOS_%C2%B7_Linux-27272a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![License](https://img.shields.io/badge/License-MIT-27272a?style=flat-square&labelColor=18181b)](LICENSE)
 
@@ -30,10 +30,10 @@
 
 <a id="whats-new"></a>
 <details open>
-<summary><h2>`01` · v2.2 重大升级亮点 (5.x ASAR 原位引擎 & 质量重修)</h2></summary>
+<summary><h2>`01` · v2.3 重大升级亮点 (5.x/最新版 ASAR 100% 全量词库 & 原位自愈)</h2></summary>
 
-- **原生兼容 Claude Desktop 5.x `ion-dist.asar` 新格式**：内置零依赖 C# ASAR Pickle 引擎（Windows）与纯 Python ASAR 引擎（macOS/Linux），支持 `AnthropicPBC.Claude` 微软商店新版等长空格填充原位热注入（~30ms）与溢出重打包双模式，同时 100% 向下兼容 2.x–4.x 明文目录版。
-- **4,933 + 2,136 轮全量词条精译重修**：彻底清除全部半英半中机翻、258 处 `协同 (协同 (Cowork))` 嵌套错乱、9 处损坏 ICU 语法及 3 处 React-Intl 标签错位，词库扩展至 **22,337 条**，全量 ICU AST 与标点校验 **0 错误**（并支持 `diff_upstream.py` 直读 `.asar` 提取新版词条）。
+- **原生兼容 Claude Desktop 5.x/最新版 `ion-dist.asar` 并实现 100% 全量汉化**：内置零依赖 C# ASAR Pickle 引擎（Windows）与纯 Python ASAR 引擎（macOS/Linux），同步覆盖 `i18n/en-US.json`（53,085 条）与 `i18n/dynamic/en-US.json`（52 条），总词库扩充至 **63,452 条**并 100% 向下兼容 2.x–4.x 明文目录版。
+- **全量词条精译与零误差 AST 审计**：在 4,933 + 2,136 轮历史精修基础上新增 41,115 条上游缺失词条全量精译，彻底消除半英半中机翻、嵌套错乱与标签错位，全量 ICU AST 与回归校验 **0 错误**。
 - **SHA256 词库清单增量同步 (`dist/manifest.json`)**：在线安装先核验轻量清单哈希，本地已是最新时自动跳过重复下载，下载后二次验签再原子落盘。
 - **Windows PowerShell 5.1 / 7+ 双引擎零 BOM 合并**：重构 JSON 读写内核，彻底修复原生 Windows 10/11 PowerShell 5.1 下因大小写键碰撞与三元运算符导致的崩溃，严格输出**无 BOM UTF-8**。
 - **智能按需提权与 `-Restart` / `-Log` 实用参数**：Win32 客户端零弹窗静默安装；支持安装后自动重启客户端（`-Restart`）与直接查看守护日志（`-Log` / `--log`）。
@@ -54,7 +54,7 @@ irm https://fastly.jsdelivr.net/gh/good9527/Claude-Desktop-Chinese@main/install.
 
 > [!TIP]
 > - **智能按需提权**：Win32 版零弹窗静默安装；遇到微软商店受保护目录自动弹出一次 UAC 确认框并透传全部命令行参数，全自动攻破 `TrustedInstaller` 权限锁。
-> - **22,337 词条 100% 精准覆盖**：Artifacts（制品）、Cowork、MCP 服务配置面板、模型扩展思考（Extended Thinking）全量精译，ICU 语法树全检 0 错误。
+> - **63,452 词条 100% 精准覆盖**：Artifacts（制品）、Cowork、MCP 服务配置面板、模型扩展思考（Extended Thinking）全量精译，ICU 语法树全检 0 错误。
 > - **全平台永久自愈守护**：Windows 三重持久化 + 10 秒轻量元数据轮询（~0% CPU）；macOS (`LaunchAgents`) 与 Linux (`systemd --user`) 同样支持 `--daemon` 自动守护。
 > - **PS 5.1 / PS 7+ 双引擎零 BOM 写入**：严格区分大小写键合并并输出纯 UTF-8（无 BOM），彻底杜绝 PowerShell 5.1 键冲突崩溃与 Electron JSON 解析异常。
 
@@ -150,10 +150,10 @@ bash install.sh --doctor
 |---|:---:|:---:|
 | **Windows 商店 (MSIX) 权限** | – 提示“拒绝访问”，手动改 ACL 极繁琐 | ✓ **按需智能提权 + 权限穿透引擎，一键 UAC 攻破** |
 | **微软商店升级后自动失效** | – 每次更新新建目录，汉化瞬间丢失 | ✓ **最高特权守护巡检，新版本生成瞬间全自动静默接管** |
-| **词条覆盖率与翻译深度** | – 仅数千条核心词，设置面板大量英文 | ✓ **22,337 词条 100% 全量精译，包含 MCP、Cowork 与制品** |
+| **词条覆盖率与翻译深度** | – 仅数千条核心词，设置面板大量英文 | ✓ **63,452 词条 100% 全量精译，包含 MCP、Cowork 与制品** |
 | **增量字典安全合并** | – 覆盖导致官方新 key 缺失闪退白屏 | ✓ **大小写敏感零 BOM 合并 + 全量 ICU AST 校验，绝不闪退** |
 | **模型思考与代码保护** | – 误伤 Extended Thinking 或代码块 | ✓ **严格沙箱隔离，绝不篡改模型思考、Markdown 与用户输入** |
-| **工程质量与持续集成** | – 无自动化测试 | ✓ **26 项自动化端到端测试全通过，覆盖 PS 5.1 / macOS / Linux** |
+| **工程质量与持续集成** | – 无自动化测试 | ✓ **30 项自动化端到端测试全通过，覆盖 PS 5.1 / macOS / Linux** |
 
 ---
 
@@ -164,14 +164,14 @@ bash install.sh --doctor
 graph LR
     A["微软商店更新 Claude"] --> B["生成新版 WindowsApps 目录"]
     B --> C["Tier 1: 最高特权守护服务<br/>(无需弹窗直接接管新目录)"]
-    C --> D["Tier 2: 22,337 词条安全合并<br/>(保留官方新字段，注入中文)"]
+    C --> D["Tier 2: 63,452 词条安全合并<br/>(保留官方新字段，注入中文)"]
     D --> E["Tier 3: 零 BOM 原子安全写入<br/>(避开文件占用锁)"]
     E --> F["Tier 4: 三重自启心跳巡检<br/>(单实例互斥 + 10s 极速自愈)"]
     F --> G["永久纯净中文界面"]
 ```
 
 1. **Tier 1 (最高特权自愈守护)**：配置系统最高执行等级 (`-RunLevel Highest`)，新版本生成瞬间无需再次弹窗，直接接管新目录；
-2. **Tier 2 (22,337 词条安全增量合并)**：采用大小写敏感键值差分算法，保留 Anthropic 官方未来新增字段，彻底杜绝闪退；
+2. **Tier 2 (63,452 词条安全增量合并)**：采用大小写敏感键值差分算法，保留 Anthropic 官方未来新增字段，彻底杜绝闪退；
 3. **Tier 3 (零 BOM 原子安全写入)**：严格输出纯 UTF-8（无 BOM）并通过临时文件原子覆盖，避免 Windows 运行时文件锁与 JSON 解析冲突；
 4. **Tier 4 (10s 极速心跳自愈守护)**：单实例互斥运行，每 10 秒轻量对比文件元数据（~0% CPU），一旦官方更新覆盖文件，10 秒内静默自动热注入。
 
@@ -210,7 +210,7 @@ graph LR
 
 | 项目仓库 | 核心定位 | 技术特点 |
 |---|---|---|
-| [**Claude-Desktop-Chinese ↗**](https://github.com/good9527/Claude-Desktop-Chinese) | **Claude 桌面版汉化补丁** | 本项目 — 攻破微软商店权限锁 · 22,337 词条 100% 精译 · 全平台自愈守护 |
+| [**Claude-Desktop-Chinese ↗**](https://github.com/good9527/Claude-Desktop-Chinese) | **Claude 桌面版汉化补丁** | 本项目 — 攻破微软商店权限锁 · 63,452 词条 100% 精译 · 全平台自愈守护 |
 | [**Antigravity-Chinese-Patch ↗**](https://github.com/good9527/Antigravity-Chinese-Patch) | **Google Antigravity 汉化补丁** | 零依赖原生热注入 · 动态额度倒计时解析 · 10s 级极速自愈 |
 | [**win-automation-mcp ↗**](https://github.com/good9527/win-automation-mcp) | **Windows 桌面自动化 MCP** | Compact 9 / Expert 111 双模工具 · WinRT OCR · 毫秒级离线键鼠与窗口控制 |
 | [**ovobj-converter ↗**](https://github.com/good9527/ovobj-converter) | **Ovital 二进制矢量转换器** | 高性能解析与编码奥维 <code>.ovobj</code> 原生二进制矢量 · 多格式 GIS/CAD 工具箱 |

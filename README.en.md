@@ -7,12 +7,12 @@
 [简体中文](README.md) · **English**
 
 # Anthropic Claude Desktop Chinese Localization & Self-Healing Patch
-### Windows Store ACL Penetration · 22,337 Keys (100% Coverage) · Auto-Healing Daemon · Zero-BOM Merge
+### Windows Store ACL Penetration · 63,452 Keys (100% Coverage) · Auto-Healing Daemon · Zero-BOM Merge
 
 [![Release](https://img.shields.io/github/v/release/good9527/Claude-Desktop-Chinese?style=flat-square&color=d97706&labelColor=18181b&label=Release)](https://github.com/good9527/Claude-Desktop-Chinese/releases)
 [![CI Build](https://img.shields.io/github/actions/workflow/status/good9527/Claude-Desktop-Chinese/ci.yml?style=flat-square&labelColor=18181b&label=CI)](https://github.com/good9527/Claude-Desktop-Chinese/actions)
 [![Tests](https://img.shields.io/badge/Tests-30%2F30_Passed-16a34a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
-[![Coverage](https://img.shields.io/badge/Coverage-100%25_(22337_Keys)-d97706?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
+[![Coverage](https://img.shields.io/badge/Coverage-100%25_(63452_Keys)-d97706?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![Platform](https://img.shields.io/badge/Platform-Windows_%C2%B7_macOS_%C2%B7_Linux-27272a?style=flat-square&labelColor=18181b)](https://github.com/good9527/Claude-Desktop-Chinese)
 [![License](https://img.shields.io/badge/License-MIT-27272a?style=flat-square&labelColor=18181b)](LICENSE)
 
@@ -29,10 +29,11 @@
 </p>
 
 <a id="whats-new"></a>
-## `01` · What's New in v2.2
+## `01` · What's New in v2.3
 
-- **Claude Desktop 5.x `ion-dist.asar` Native Support**: Zero-dependency C# ASAR Pickle engine on Windows and Python stdlib ASAR engine on macOS/Linux — performs equal-length space-padded in-place patching (~30ms) with automatic atomic repack fallback, while remaining 100% backward compatible with unpacked `en-US.json` builds.
-- **Two-Pass Full Dictionary Audit (22,337 Keys)**: Eliminated machine-translated fragments, recursive term bugs, ICU MessageFormat syntax errors, and React-Intl tag mismatches — with **0 ICU AST or punctuation errors**, plus direct `.asar` extraction in `scripts/diff_upstream.py`.
+- **Full 5.x/Latest `ion-dist.asar` Dictionary Coverage (63,452 Keys)**: Expanded dictionary to cover **100%** of `i18n/en-US.json` (53,085 keys) and `i18n/dynamic/en-US.json` (52 keys) extracted from official Claude Desktop `19.9903.1`, while preserving all legacy 2.x–4.x keys.
+- **Claude Desktop 5.x `ion-dist.asar` Native Engine**: Zero-dependency C# ASAR Pickle engine on Windows and Python stdlib ASAR engine on macOS/Linux — patches both `i18n/en-US.json` and `i18n/dynamic/en-US.json` via space-padded in-place overwrite (~30ms) or automatic atomic repack fallback.
+- **Zero-Defect Dictionary Audit**: Full recursive ICU MessageFormat AST check, React-Intl tag parity, and regression guards pass with **0 syntax errors, 0 case collisions, and 0 Chinglish regressions**, plus direct `.asar` extraction in `scripts/diff_upstream.py`.
 - **SHA256 Manifest Smart Sync (`dist/manifest.json`)**: Online installers verify the lightweight manifest hash first, skipping redundant 1.5 MB downloads when cached strings are up to date and validating SHA256 before atomic replacement.
 - **PowerShell 5.1 & 7+ Case-Sensitive Zero-BOM Engine**: Ordinal case-sensitive dictionary engine outputting clean UTF-8 without BOM.
 - **Smart Elevation + `-Restart` / `-Log` Flags**: Silent Win32 installs, one-click UAC with flag forwarding for Windows Store MSIX, optional automatic app restart (`-Restart`), and built-in watcher log inspection (`-Log` / `--log`).
@@ -120,7 +121,7 @@ All 5 public projects maintained by [good9527](https://github.com/good9527):
 
 | Repository | Focus | Highlights |
 |---|---|---|
-| [**Claude-Desktop-Chinese ↗**](https://github.com/good9527/Claude-Desktop-Chinese) | Claude Desktop Localization | This repo — 22,337 keys (100% coverage), MSIX ACL bypass, PS 5.1/7+ zero-BOM & auto-heal |
+| [**Claude-Desktop-Chinese ↗**](https://github.com/good9527/Claude-Desktop-Chinese) | Claude Desktop Localization | This repo — 63,452 keys (100% coverage), MSIX ACL bypass, PS 5.1/7+ zero-BOM & auto-heal |
 | [**Antigravity-Chinese-Patch ↗**](https://github.com/good9527/Antigravity-Chinese-Patch) | Google Antigravity Localization | Zero-dependency hot-patch, quota timer localization & 4-tier self-healing |
 | [**win-automation-mcp ↗**](https://github.com/good9527/win-automation-mcp) | Windows Desktop MCP Server | Compact 9 / Expert 111 dual-profile, WinRT OCR, millisecond offline Win32/UIA control |
 | [**ovobj-converter ↗**](https://github.com/good9527/ovobj-converter) | Ovital Binary Vector Toolkit | Native `.ovobj` binary decoder/encoder & multi-format GIS/CAD converter |

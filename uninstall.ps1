@@ -18,6 +18,7 @@ $repoOwner = "good9527"
 $repoName = "Claude-Desktop-Chinese"
 $PatchDir = Join-Path $env:LOCALAPPDATA "Claude-Chinese-Patch"
 $BackupFile = Join-Path $PatchDir "en-US-original.json"
+$DynamicBackupFile = Join-Path $PatchDir "en-US-dynamic-original.json"
 $regRunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 $regRunName = "ClaudeDesktopChineseAutoHeal"
 $taskName = "ClaudeDesktopChineseWatcher"
@@ -735,6 +736,17 @@ try {
     $backupKeyCount = $backupData.Count
 
     Replace-ProtectedTarget -Source $BackupFile -Target $target
+    if (($target.Mode -eq "asar") -and (Test-Path -LiteralPath $DynamicBackupFile) -and [ClaudeAsarEngine]::HasEntry($target.File, "i18n/dynamic/en-US.json")) {
+        $dynRawBytes = [System.IO.File]::ReadAllBytes($DynamicBackupFile)
+        for ($i = 1; $i -le 5; $i++) {
+            try {
+                [void][ClaudeAsarEngine]::WriteEntryBytes($target.File, "i18n/dynamic/en-US.json", $dynRawBytes)
+                break
+            } catch {
+                Start-Sleep -Milliseconds (300 * $i)
+            }
+        }
+    }
 
     $restoredText = if ($target.Mode -eq "asar") {
         [ClaudeAsarEngine]::ReadEntryUtf8($target.File, $target.EntryPath)

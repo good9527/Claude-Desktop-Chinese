@@ -29,6 +29,7 @@ $repoName = "Claude-Desktop-Chinese"
 $cacheDir = Join-Path $env:LOCALAPPDATA "Claude-Chinese-Patch"
 $cachedDict = Join-Path $cacheDir "zh-CN.json"
 $backupFile = Join-Path $cacheDir "en-US-original.json"
+$dynamicBackupFile = Join-Path $cacheDir "en-US-dynamic-original.json"
 $watcherDst = Join-Path $cacheDir "watcher.ps1"
 $regRunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 $regRunName = "ClaudeDesktopChineseAutoHeal"
@@ -980,6 +981,34 @@ function Resolve-Dictionary {
     throw "Offline mode requested, but no local or cached dictionary found at $cachedDict."
 }
 
+function Merge-I18nDictionaryBytes {
+    param(
+        [Parameter(Mandatory = $true)][string]$SourceText,
+        [Parameter(Mandatory = $true)][System.Collections.IDictionary]$ZhDict
+    )
+    $enDict = Read-JsonDictionaryFromText -Text $SourceText
+    $merged = New-Object System.Collections.Specialized.OrderedDictionary ([System.StringComparer]::Ordinal)
+    $total = 0
+    $translated = 0
+    foreach ($entry in $enDict.GetEnumerator()) {
+        $total++
+        $k = [string]$entry.Key
+        $enVal = [string]$entry.Value
+        if ($ZhDict.Contains($k) -and -not [string]::IsNullOrEmpty([string]$ZhDict[$k])) {
+            $merged[$k] = [string]$ZhDict[$k]
+            $translated++
+        } else {
+            $merged[$k] = $enVal
+        }
+    }
+    $mergedBytes = ConvertTo-CompactJsonBytes -Dict $merged
+    return @{
+        MergedBytes = $mergedBytes
+        Total = $total
+        Translated = $translated
+    }
+}
+
 function Invoke-InstallPatch {
     $target = Resolve-ClaudeTarget
     if (-not $target) {
@@ -1010,26 +1039,12 @@ function Invoke-InstallPatch {
     Resolve-Dictionary
 
     Write-Msg "正在执行大小写敏感安全增量合并 (Zero-BOM)..." "Green"
-    $enDict = Read-JsonDictionaryFromText -Text $currentText
     $zhDict = Read-JsonDictionary -FilePath $cachedDict
+    $mergeRes = Merge-I18nDictionaryBytes -SourceText $currentText -ZhDict $zhDict
+    $mergedBytes = $mergeRes.MergedBytes
+    $total = $mergeRes.Total
+    $translated = $mergeRes.Translated
 
-    $merged = New-Object System.Collections.Specialized.OrderedDictionary ([System.StringComparer]::Ordinal)
-    $total = 0
-    $translated = 0
-
-    foreach ($entry in $enDict.GetEnumerator()) {
-        $total++
-        $k = [string]$entry.Key
-        $enVal = [string]$entry.Value
-        if ($zhDict.Contains($k) -and -not [string]::IsNullOrEmpty([string]$zhDict[$k])) {
-            $merged[$k] = [string]$zhDict[$k]
-            $translated++
-        } else {
-            $merged[$k] = $enVal
-        }
-    }
-
-    $mergedBytes = ConvertTo-CompactJsonBytes -Dict $merged
     Ensure-WritableFile -FilePath $target.Path | Out-Null
 
     $success = $false
@@ -1056,6 +1071,23 @@ function Invoke-InstallPatch {
 
     if (-not $success) {
         throw "Failed to update Claude language resource. Ensure Claude is closed or run as Administrator."
+    }
+
+    if (($target.Mode -eq "asar") -and [ClaudeAsarEngine]::HasEntry($target.Path, "i18n/dynamic/en-US.json")) {
+        $dynBytes = [ClaudeAsarEngine]::ReadEntryBytes($target.Path, "i18n/dynamic/en-US.json")
+        $dynText = [System.Text.Encoding]::UTF8.GetString($dynBytes)
+        if ((-not (Test-Path -LiteralPath $dynamicBackupFile)) -and ((Get-CjkCount -Text $dynText) -lt 10)) {
+            [System.IO.File]::WriteAllBytes($dynamicBackupFile, $dynBytes)
+        }
+        $dynRes = Merge-I18nDictionaryBytes -SourceText $dynText -ZhDict $zhDict
+        for ($i = 1; $i -le 5; $i++) {
+            try {
+                [void][ClaudeAsarEngine]::WriteEntryBytes($target.Path, "i18n/dynamic/en-US.json", $dynRes.MergedBytes)
+                break
+            } catch {
+                Start-Sleep -Milliseconds (300 * $i)
+            }
+        }
     }
 
     if (-not $NoDaemon) {
@@ -1151,6 +1183,18 @@ function Invoke-RestoreBackup {
         throw "Failed to restore backup to $($target.DisplayPath)."
     }
 
+    if (($target.Mode -eq "asar") -and (Test-Path -LiteralPath $dynamicBackupFile) -and [ClaudeAsarEngine]::HasEntry($target.Path, "i18n/dynamic/en-US.json")) {
+        $dynBackupBytes = [System.IO.File]::ReadAllBytes($dynamicBackupFile)
+        for ($i = 1; $i -le 5; $i++) {
+            try {
+                [void][ClaudeAsarEngine]::WriteEntryBytes($target.Path, "i18n/dynamic/en-US.json", $dynBackupBytes)
+                break
+            } catch {
+                Start-Sleep -Milliseconds (300 * $i)
+            }
+        }
+    }
+
     $backupDict = Read-JsonDictionary -FilePath $backupFile
     $restoredText = Read-TargetText -Target $target
     $restoredDict = Read-JsonDictionaryFromText -Text $restoredText
@@ -1194,7 +1238,7 @@ function Invoke-CheckDiagnostics {
     if ($Json) {
         $data = [ordered]@{
             project = "Claude-Desktop-Chinese"
-            version = "2.2.0"
+            version = "2.3.0"
             platform = "windows"
             target_mode = $modeLabel
             claude_path = $displayPath

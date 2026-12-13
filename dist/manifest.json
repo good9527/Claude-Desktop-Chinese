@@ -2,9 +2,9 @@
   "project": "Claude-Desktop-Chinese",
   "version": "2.1.0",
   "file": "dist/zh-CN.json",
-  "sha256": "96ca81a0a589da3b9db265fd65529b66cc1da89890b7309902caff6069cf7d40",
-  "bytes": 1490081,
-  "key_count": 22337,
-  "cjk_count": 21929,
-  "cjk_ratio": 0.9817
+  "sha256": "d67015def406c730b33fc33d52b8e059f77bf37ec42718a45fc7387692a56b60",
+  "bytes": 4755913,
+  "key_count": 63452,
+  "cjk_count": 62577,
+  "cjk_ratio": 0.9862
 }

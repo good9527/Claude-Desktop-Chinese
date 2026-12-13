@@ -777,6 +777,31 @@ function Apply-ClaudePatch {
         }
 
         if ($success) {
+            if (($Target.Mode -eq "asar") -and [ClaudeAsarEngine]::HasEntry($Target.Path, "i18n/dynamic/en-US.json")) {
+                try {
+                    $dynText = [ClaudeAsarEngine]::ReadEntryUtf8($Target.Path, "i18n/dynamic/en-US.json")
+                    $dynDict = Read-JsonDictionaryFromText -Text $dynText
+                    $dynMerged = New-Object System.Collections.Specialized.OrderedDictionary ([System.StringComparer]::Ordinal)
+                    foreach ($entry in $dynDict.GetEnumerator()) {
+                        $dk = [string]$entry.Key
+                        $dv = [string]$entry.Value
+                        if ($zhDict.Contains($dk) -and -not [string]::IsNullOrEmpty([string]$zhDict[$dk])) {
+                            $dynMerged[$dk] = [string]$zhDict[$dk]
+                        } else {
+                            $dynMerged[$dk] = $dv
+                        }
+                    }
+                    $dynBytes = ConvertTo-CompactJsonBytes -Dict $dynMerged
+                    for ($j = 1; $j -le 5; $j++) {
+                        try {
+                            [void][ClaudeAsarEngine]::WriteEntryBytes($Target.Path, "i18n/dynamic/en-US.json", $dynBytes)
+                            break
+                        } catch {
+                            Start-Sleep -Milliseconds (300 * $j)
+                        }
+                    }
+                } catch {}
+            }
             Write-Log "Successfully patched Claude ($($Target.Mode)/${writeMode}: $translated / $total keys translated)!" "SUCCESS"
             return $true
         } else {

@@ -49,7 +49,7 @@ WATCHER_PS1_PATH = ROOT_DIR / "watcher" / "watcher.ps1"
 README_PATH = ROOT_DIR / "README.md"
 
 
-TOTAL_EXPECTED_KEYS = 22337
+TOTAL_EXPECTED_KEYS = 63452
 
 
 def parse_icu_ast(text: str) -> List[str]:
@@ -249,7 +249,7 @@ class Tier1FeatureCoverageTests(unittest.TestCase):
     """Tier 1: Basic and Complete Feature Coverage.
     
     Covers:
-    - F2.1: Dictionary structure, exact 22,337 key quantification, JSON syntax
+    - F2.1: Dictionary structure, exact 63,452 key quantification, JSON syntax
     - F2.1: Full UTF-8 integrity & zero mojibake across ALL keys
     - F1.1: Schema.org structured data schemas (SoftwareApplication, FAQPage, HowTo)
     - F1.3 / F1.4: Dynamic sitemap & metadata index and README statistics parity
@@ -257,7 +257,7 @@ class Tier1FeatureCoverageTests(unittest.TestCase):
     """
 
     def test_f2_1_dictionary_quantification_and_syntax(self) -> None:
-        """Verify dist/zh-CN.json exists, parses cleanly, and quantifies exact 22,337 keys."""
+        """Verify dist/zh-CN.json exists, parses cleanly, and quantifies exact 63,452 keys."""
         self.assertTrue(DIST_ZH_PATH.exists(), f"Missing required file: {DIST_ZH_PATH}")
         data = load_json_file(DIST_ZH_PATH)
         self.assertIsInstance(data, dict, "Dictionary must be a JSON Object (dict)")
@@ -273,7 +273,7 @@ class Tier1FeatureCoverageTests(unittest.TestCase):
             self.assertIsInstance(v, str, f"Dictionary value for key '{k}' must be string")
 
     def test_f2_1_unicode_and_utf8_integrity(self) -> None:
-        """Audit ALL 22,337 keys for unicode replacement characters (\ufffd) and mojibake."""
+        """Audit ALL 63,452 keys for unicode replacement characters (\ufffd) and mojibake."""
         data = load_json_file(DIST_ZH_PATH)
         corrupted_keys: List[str] = []
         mojibake_patterns = [
@@ -337,7 +337,7 @@ class Tier1FeatureCoverageTests(unittest.TestCase):
             "applicationCategory": "UtilitiesApplication",
             "operatingSystem": "Windows 10, Windows 11, macOS 12+, Linux",
             "featureList": [
-                "22,000+ 词条全量覆盖",
+                "63,000+ 词条全量覆盖",
                 "3-Tier Auto-Healing 自愈守护体系",
                 "零依赖原生热注入",
             ],
@@ -415,7 +415,7 @@ class Tier2BoundaryCornerCaseTests(unittest.TestCase):
     """
 
     def test_f2_1_no_empty_or_whitespace_values(self) -> None:
-        """Ensure none of the 22,337 translation values are empty or whitespace-only."""
+        """Ensure none of the 63,452 translation values are empty or whitespace-only."""
         data = load_json_file(DIST_ZH_PATH)
         empty_keys: List[str] = []
         for k, v in data.items():
@@ -626,7 +626,7 @@ class Tier3CrossFeatureInteractionTests(unittest.TestCase):
         )
 
     def test_f2_2_terminology_glossary_consistency(self) -> None:
-        """Validate consistent translation of AI developer terminology across all 22,337 keys."""
+        """Validate consistent translation of AI developer terminology across all 63,452 keys."""
         data = load_json_file(DIST_ZH_PATH)
 
         # Developer glossary terms and expected Chinese translations
@@ -1083,8 +1083,10 @@ class Tier4RealWorldWorkloadTests(unittest.TestCase):
         mock_app = self.work_dir / "mock_app"
         asar_path = mock_app / "app" / "resources" / "ion-dist.asar"
         original_en = {"0g3VH0BuZH": "Create Artifact", "future_key": "Untranslated"}
+        original_dyn = {"2EcGZn58SU": "Auto thinking"}
         en_bytes = json.dumps(original_en, indent=4, ensure_ascii=False).encode("utf-8")
-        pack_mock_asar({"i18n/en-US.json": en_bytes}, asar_path)
+        dyn_bytes = json.dumps(original_dyn, indent=4, ensure_ascii=False).encode("utf-8")
+        pack_mock_asar({"i18n/en-US.json": en_bytes, "i18n/dynamic/en-US.json": dyn_bytes}, asar_path)
 
         cache_dir = self.work_dir / "Claude-Chinese-Patch"
         cache_dir.mkdir(parents=True, exist_ok=True)
@@ -1098,7 +1100,7 @@ class Tier4RealWorldWorkloadTests(unittest.TestCase):
         self.assertEqual(chk1.returncode, 0, chk1.stderr)
         diag1 = json.loads(chk1.stdout)
         self.assertEqual(diag1["target_mode"], "asar")
-        self.assertEqual(diag1["version"], "2.2.0")
+        self.assertEqual(diag1["version"], "2.3.0")
         self.assertEqual(diag1["status"], "unpatched")
 
         inst = subprocess.run(
@@ -1107,6 +1109,9 @@ class Tier4RealWorldWorkloadTests(unittest.TestCase):
         )
         self.assertEqual(inst.returncode, 0, inst.stderr)
         self.assertTrue((cache_dir / "en-US-original.json").is_file())
+        self.assertTrue((cache_dir / "en-US-dynamic-original.json").is_file())
+        patched_dyn = json.loads(read_mock_asar_entry(asar_path, "i18n/dynamic/en-US.json")[2].decode("utf-8"))
+        self.assertNotEqual(patched_dyn["2EcGZn58SU"], "Auto thinking")
 
         chk2 = subprocess.run(
             [ps5, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1_PATH), "-Check", "-Path", str(mock_app), "-Json"],
@@ -1121,7 +1126,9 @@ class Tier4RealWorldWorkloadTests(unittest.TestCase):
         )
         self.assertEqual(rst.returncode, 0, rst.stderr)
         restored = json.loads(read_mock_asar_entry(asar_path, "i18n/en-US.json")[2].decode("utf-8"))
+        restored_dyn = json.loads(read_mock_asar_entry(asar_path, "i18n/dynamic/en-US.json")[2].decode("utf-8"))
         self.assertEqual(restored, original_en)
+        self.assertEqual(restored_dyn, original_dyn)
 
     def test_f4_10_diff_upstream_asar_extraction(self) -> None:
         """Verify scripts/diff_upstream.py extracts i18n/en-US.json directly from ion-dist.asar."""
