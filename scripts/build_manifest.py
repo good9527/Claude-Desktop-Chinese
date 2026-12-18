@@ -40,9 +40,8 @@ def main() -> int:
         "cjk_count": cjk_count,
         "cjk_ratio": round(cjk_count / len(data), 4) if data else 0.0,
     }
-    MANIFEST_PATH.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
+    MANIFEST_PATH.write_bytes(
+        (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     )
     print(f"[OK] Generated {MANIFEST_PATH} (keys={len(data)}, sha256={sha256_hex[:12]}...)")
     return 0

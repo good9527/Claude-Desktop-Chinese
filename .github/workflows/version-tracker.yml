@@ -28,7 +28,9 @@ jobs:
         shell: pwsh
         run: |
           python scripts/validate.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/test_runner.py --tier all --verbose
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package Claude Universal Offline Installation Bundle
         shell: pwsh
